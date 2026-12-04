@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
 import { FlareBoundary } from './components/FlareBoundary.jsx';
+import { cutAddressQueries } from './lib/flare.js';
 import { FleetFooter } from './components/FleetFooter';
 import { installStaleChunkReload } from './lib/stale-chunk-reload.js';
 import './index.css';
@@ -63,8 +64,9 @@ createRoot(document.getElementById('footer')).render(<FleetFooter />);
       buffer.push({
         kind: 'client',
         name: name || 'Error',
-        message: message || 'Unknown error',
-        stack,
+        // A rejection's reason can be any value, so neither is sure to be a string.
+        message: (typeof message === 'string' && cutAddressQueries(message)) || 'Unknown error',
+        stack: typeof stack === 'string' ? cutAddressQueries(stack) : null,
         url: window.location.pathname,
         release,
         environment: 'production',

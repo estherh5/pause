@@ -51,4 +51,10 @@ describe('withFlare', () => {
     expect(sanitizeForFlare('E: q\nparams: \n    at a (x.js:1:1)')).toBe('E: q\n    at a (x.js:1:1)');
     expect(sanitizeForFlare('q\nparams: a@b.com: SERVER_ERROR: 502')).toBe('q');
   });
+
+  it('cuts the query out of addresses, and a frame keeps its line and column', () => {
+    expect(sanitizeForFlare('GET https://app.test/add?title=knee%20pain#private 500')).toBe('GET https://app.test/add 500');
+    expect(sanitizeForFlare('E: x\n    at a (https://app.test/add?title=knee:12:5)')).toBe('E: x\n    at a (https://app.test/add:12:5)');
+    expect(sanitizeForFlare('where a = ? and b = ?')).toBe('where a = ? and b = ?');
+  });
 });
