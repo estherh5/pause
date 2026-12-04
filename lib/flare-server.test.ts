@@ -55,6 +55,9 @@ describe('withFlare', () => {
   it('cuts the query out of addresses, and a frame keeps its line and column', () => {
     expect(sanitizeForFlare('GET https://app.test/add?title=knee%20pain#private 500')).toBe('GET https://app.test/add 500');
     expect(sanitizeForFlare('E: x\n    at a (https://app.test/add?title=knee:12:5)')).toBe('E: x\n    at a (https://app.test/add:12:5)');
+    // A quote that did not open the address is part of the query.
+    expect(sanitizeForFlare("Failed to load /add?title=(girls')%20knee twice")).toBe('Failed to load /add twice');
+    expect(sanitizeForFlare("fetch('/add?title=(girls')%20knee') failed")).toBe("fetch('/add') failed");
     expect(sanitizeForFlare('where a = ? and b = ?')).toBe('where a = ? and b = ?');
   });
 });
