@@ -33,6 +33,8 @@ Committed doc, not scratch. Kept current by hand as work ships.
 
 ## Next
 
+- [needs esther] **Look at the charts after the react-chartjs-2 6.0 upgrade.** Dependabot PR #92 moved react-chartjs-2 from 5.3.1 to 6.0.0 on 2026-12-07; typecheck, lint, build and all tests passed, but no one has viewed the charts on screen. Open each chart view and confirm it draws as before; if one breaks, fix it against the 6.0 API. **Model: Sonnet 5.5, low effort.** A visual check of a few screens.
+
 - [from 2026-12-17] **Upgrade eslint and @eslint/js to 10.** Held 2026-10-05: eslint-plugin-react 7.37.5 (latest) declares peer `eslint: ^3 || ... || ^9.7`, so it does not support eslint 10 (Dependabot #67, #68). Retry when eslint-plugin-react publishes a release whose peerDependencies include eslint ^10; Dependabot now ignores eslint/@eslint/js 10 (see Declined), so upgrade by hand: `npm install -D eslint@10 @eslint/js@10`. Rechecked 2026-10-17: `eslint-plugin-react` 7.37.5 is still the latest and still caps at eslint `^9.7`. Rechecked 2026-11-17: `eslint-plugin-react` 7.37.5 is still the latest and still caps at eslint `^9.7`. **Model: Sonnet 5.5, low effort.** A dependency bump once the upstream version cap lifts; mechanical.
 - [from 2026-12-17] **Move back to TypeScript 7** once typescript-eslint supports it: `npm view typescript-eslint peerDependencies` lists a `typescript` range that includes 7. Then drop the `typescript` major ignore in `.github/dependabot.yml`. Rechecked 2026-11-26: `typescript-eslint` 8.74.0 still peers `typescript <6.1.0`. **Model: Sonnet 5.5, low effort.** A dependency bump once the upstream version cap lifts; mechanical.
 
