@@ -2,6 +2,8 @@
    ~/Developer/tools/rich-note/sync.mjs. An app tints it by setting --rich-note-link,
    never by editing this copy. Everything else inherits the host's face, size and color. */
 .rich-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* On the span too, not only its links: with `noLinks` a long address is plain text. */
+.rich-note-inline { overflow-wrap: anywhere; }
 .rich-note > * + * { margin-top: 0.6em; }
 .rich-note > :first-child { margin-top: 0; }
 .rich-note > :last-child { margin-bottom: 0; }
