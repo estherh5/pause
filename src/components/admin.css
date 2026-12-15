@@ -66,7 +66,7 @@
 .fb-bubble.user { align-self: flex-start; background: var(--pause-wash); }
 .fb-bubble.admin { align-self: flex-end; border: 1px solid var(--pause-ink); background: var(--pause-paper); }
 .fb-bubble-label { display: block; margin-bottom: 2px; color: var(--pause-muted); font-size: 13px; overflow-wrap: anywhere; }
-.fb-bubble-body { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fb-bubble-body { margin: 0; overflow-wrap: anywhere; }
 .fb-bubble-meta { display: flex; gap: 10px; margin-top: 4px; color: var(--pause-muted); font-size: 13px; }
 .fb-email-status.failed { color: var(--pause-red-ink); }
 .fb-email-status.pretracking { font-style: italic; }

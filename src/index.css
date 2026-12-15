@@ -9,6 +9,7 @@
   --pause-wash: #f4f4f4;
   --pause-green: #0edc00;
   --pause-green-ink: #087a00;
+  --rich-note-link: var(--pause-green-ink);
   --pause-red-ink: #c00000;
   --pause-green-hover: #0db902;
   --pause-shadow: #a2a2a2;
