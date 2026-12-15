@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import BackLink from '../components/BackLink.jsx';
 import SignInButton from '../components/SignInButton.jsx';
+import { RichNote } from '../components/RichNote';
 import { ApiError, api } from '../lib/api.js';
 import { useMe } from '../lib/queries.js';
 import './AuthPages.css';
@@ -113,7 +114,7 @@ export default function InvitePage({ me }) {
   return (
     <Shell>
       <p>{`${view.invitedBy} invited ${view.maskedEmail} to save plans in Pause.`}</p>
-      {view.note && <p className="pause-muted">{view.note}</p>}
+      {view.note && <div className="pause-muted"><RichNote text={view.note} curl /></div>}
       {acceptFailure && (
         <p role="alert" className="pause-error">
           {acceptFailure === 'expired' ? 'Your sign-in expired. Sign in again to accept.' : "Couldn't reach Pause. Try again."}

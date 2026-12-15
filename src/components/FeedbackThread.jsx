@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import Linkify from './Linkify.jsx';
+import { RichNote } from './RichNote';
 import { formatDateTime } from '../lib/format.js';
 
 function emailMarkFor(status) {
@@ -14,9 +14,9 @@ function Bubble({ side, label, body, createdAt, mark, viaEmail }) {
   return (
     <div className={`fb-bubble ${side}`}>
       {label && <span className="fb-bubble-label">{label}</span>}
-      <p className="fb-bubble-body">
-        <Linkify text={body} />
-      </p>
+      <div className="fb-bubble-body">
+        <RichNote text={body} curl />
+      </div>
       <div className="fb-bubble-meta">
         <span>{formatDateTime(createdAt)}</span>
         {viaEmail && <span className="fb-via-email">via email</span>}

@@ -2,6 +2,7 @@ import PropTypes from 'prop-types';
 import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api.js';
+import { RichNote } from './RichNote';
 import { INVITE_STATUSES } from '../../lib/invite-status.ts';
 import './admin.css';
 
@@ -118,7 +119,7 @@ export default function InviteRow({ inv }) {
         {resendable && `Sent ${when(inv.createdAt)}${inv.status === 'invited' ? ` · Expires ${when(inv.expiresAt)}` : ''}`}
         {restorable && `${label} ${when(inv.revokedAt ?? inv.createdAt)}`}
       </p>
-      {inv.note && <p className="invite-note">{inv.note}</p>}
+      {inv.note && <div className="invite-note"><RichNote text={inv.note} curl /></div>}
       {warn && (
         <p className="pause-error invite-meta">
           {inv.emailStatus === 'skipped'

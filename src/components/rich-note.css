@@ -1,0 +1,30 @@
+/* SHARED FILE: the reference copy is space/web. Change it there, then run
+   ~/Developer/tools/rich-note/sync.mjs. An app tints it by setting --rich-note-link,
+   never by editing this copy. Everything else inherits the host's face, size and color. */
+.rich-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.rich-note > * + * { margin-top: 0.6em; }
+.rich-note > :first-child { margin-top: 0; }
+.rich-note > :last-child { margin-bottom: 0; }
+
+.rich-note ul, .rich-note ol { margin-block: 0; padding: 0 0 0 1.4em; }
+.rich-note > * + :is(ul, ol) { margin-top: 0.35em; }
+.rich-note ul { list-style: disc outside; }
+.rich-note ul ul { list-style-type: circle; }
+.rich-note ol { list-style: decimal outside; }
+.rich-note li { display: list-item; margin: 0.15em 0 0; padding: 0; }
+
+.rich-note :is(h3, h4, h5) { margin-bottom: 0; color: inherit; font-family: inherit; font-weight: 700; line-height: 1.3; letter-spacing: normal; text-transform: none; text-wrap: balance; }
+.rich-note > * + :is(h3, h4, h5) { margin-top: 1em; }
+.rich-note > :is(h3, h4, h5) + * { margin-top: 0.3em; }
+.rich-note h3 { font-size: 1.15em; }
+.rich-note :is(h4, h5) { font-size: 1em; }
+.rich-note h5 { font-weight: 600; }
+
+.rich-note blockquote { margin-inline: 0; margin-bottom: 0; padding: 0 0 0 0.9em; border: 0; border-left: 1px solid currentColor; color: inherit; font: inherit; }
+
+.rich-note :is(a, strong, em, del), .rich-note-inline :is(a, strong, em, del) { font-size: inherit; }
+.rich-note strong, .rich-note-inline strong { font-weight: 700; }
+.rich-note em, .rich-note-inline em { font-style: italic; }
+.rich-note del, .rich-note-inline del { text-decoration: line-through; }
+.rich-note a, .rich-note-inline a { color: var(--rich-note-link, inherit); text-decoration: underline; text-underline-offset: 0.18em; overflow-wrap: anywhere; }
+.rich-note code, .rich-note-inline code { padding: 0.05em 0.3em; border-radius: 0.25em; background: color-mix(in srgb, currentColor 10%, transparent); font-family: ui-monospace, Menlo, monospace; font-size: 0.9em; overflow-wrap: anywhere; }

@@ -28,3 +28,13 @@ describe.each([
     expect(bubbleOf('fixed, try now').textContent).not.toContain('via email');
   });
 });
+
+describe('FeedbackThread notes', () => {
+  it('renders a note as markdown: bold and a two-item list', () => {
+    const md = { body: 'It **froze**:\n- upload\n- export', createdAt: '2026-10-01T10:00:00.000Z', authorLabel: 'u@x.com' };
+    const { container } = render(<FeedbackThread head={md} messages={[]} showEmailStatus={false} />);
+    const body = container.querySelector('.fb-bubble-body');
+    expect(body.querySelectorAll('strong')).toHaveLength(1);
+    expect(body.querySelectorAll('li')).toHaveLength(2);
+  });
+});
