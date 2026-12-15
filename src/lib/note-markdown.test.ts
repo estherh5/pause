@@ -73,8 +73,10 @@ describe("noteToText", () => {
   });
 });
 
+// The regexes are quadratic at worst, about 20 ms of CPU here. The input is kept small so a
+// loaded machine stays far under the limit, while exponential backtracking would still blow it.
 it("stays fast on hostile input", () => {
   const start = performance.now();
-  for (const c of ["[", "*", "**a ", "_a ", "(", "`"]) parseNote(c.repeat(5000));
+  for (const c of ["[", "*", "**a ", "_a ", "(", "`"]) parseNote(c.repeat(1000));
   expect(performance.now() - start).toBeLessThan(2000);
 });

@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
-import { escapeHtml, renderEmailShell, wrapEmailDocument } from './email-shell.js';
+import { renderEmailShell, wrapEmailDocument } from './email-shell.js';
 import { FROM } from './email.js';
+import { noteToHtml } from '../src/lib/note-markdown.js';
 
 const APP_URL = process.env.APP_URL || 'https://pause.crystalprism.io';
 
@@ -16,7 +17,7 @@ export function inviteNoteHtml(note: string | null | undefined): string {
   if (!note || !note.trim()) return '';
   return (
     `<blockquote style="margin:16px 0 0;padding:0 0 0 12px;border-left:2px solid #dcdcdc">` +
-    `<p style="margin:0">${escapeHtml(note.trim())}</p>` +
+    noteToHtml(note.trim()) +
     `</blockquote>`
   );
 }
