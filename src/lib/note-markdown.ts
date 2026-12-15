@@ -5,7 +5,7 @@
 // ~/Developer/tools/rich-note/sync.mjs. Change it in Space, then sync.
 // Contract: ~/Developer/docs/design/notes-markdown.md
 
-import { tokenizeLinks } from "./linkify";
+import { tokenizeLinks } from "./linkify.js";
 
 export type Inline =
   | { t: "text"; v: string }

@@ -1,6 +1,7 @@
 import { Resend } from 'resend';
-import { EMAIL_THEME, escapeHtml, renderEmailShell, wrapEmailDocument } from './email-shell.js';
+import { EMAIL_THEME, renderEmailShell, wrapEmailDocument } from './email-shell.js';
 import { FROM } from './email.js';
+import { noteToHtml } from '../src/lib/note-markdown.js';
 import { REPLY_SEPARATOR } from './email-reply-parser.js';
 import { encodeReplyAddress } from './feedback-thread-address.js';
 import { ownerEmail } from './admission.js';
@@ -22,7 +23,7 @@ export type EmailOutcome = 'sent' | 'failed' | 'skipped';
  * query.
  */
 function replyBodyHtml(text: string): string {
-  return `<div class="pause-ink pause-hairline" style="color:${EMAIL_THEME.ink};white-space:pre-wrap;border-top:2px solid ${EMAIL_THEME.hairline};padding-top:12px;margin-top:12px">${escapeHtml(text)}</div>`;
+  return `<div class="pause-ink pause-hairline" style="color:${EMAIL_THEME.ink};white-space:pre-wrap;border-top:2px solid ${EMAIL_THEME.hairline};padding-top:12px;margin-top:12px">${noteToHtml(text)}</div>`;
 }
 
 /** Build the "an admin replied to your feedback" email. Pure + exported for
