@@ -21,6 +21,12 @@ vi.mock('../../lib/resend-inbound.js', async (importOriginal) => ({
 const notify = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('../../lib/feedback-email.js', () => ({ sendInboundReplyNotification: notify }));
 
+const report = vi.hoisted(() => vi.fn(async (_err: unknown, _path: string) => {}));
+vi.mock('../../lib/flare-server.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../lib/flare-server.js')>()),
+  reportServerError: report,
+}));
+
 const handler = (await import('./feedback.js')).default;
 const db = () => h.db as Awaited<ReturnType<typeof makeMigratedDb>>;
 
@@ -68,6 +74,7 @@ function mail(over: Partial<ParsedInboundEmail> = {}): ParsedInboundEmail {
     text: 'still broken\n\nOn Mon, Oct 12, 2026 at 9:00 AM Pause <pause@crystalprism.io> wrote:\n> hi',
     headers: {},
     messageId: '<m-1@mail.example>',
+    senderProof: { proven: true, verdicts: 'test' },
     ...over,
   };
 }
@@ -154,6 +161,21 @@ describe('POST /api/inbound/feedback — signed', () => {
     const out = await signed();
     expect(out).toMatchObject({ status: 200, body: { ok: true, status: 'ignored' } });
     expect(await db().select().from(feedbackMessages)).toHaveLength(0);
+  });
+
+  it('refuses and reports a reply whose From is not proven, without the address in the report', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.fetched = mail({ senderProof: { proven: false, verdicts: 'spf=pass dkim=gray dmarc=gray' } });
+    const out = await signed();
+    expect(out).toMatchObject({ status: 200, body: { ok: true, status: 'ignored', reason: 'sender not proven' } });
+    expect(await db().select().from(feedbackMessages)).toHaveLength(0);
+    expect(notify).not.toHaveBeenCalled();
+    expect(report).toHaveBeenCalledTimes(1);
+    const [err, path] = report.mock.calls[0];
+    expect(path).toBe('/api/inbound/feedback');
+    expect((err as Error).message).toContain('spf=pass dkim=gray dmarc=gray');
+    expect((err as Error).message).not.toContain('u@x.com');
+    warn.mockRestore();
   });
 
   it('is a quiet 200 no-op on a duplicate delivery of the same message id', async () => {

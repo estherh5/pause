@@ -4,7 +4,7 @@ import * as schema from '../db/schema.js';
 import { feedback } from '../db/schema.js';
 import { decodeReplyAddress } from './feedback-thread-address.js';
 import { stripQuotedReply, isAutoReply } from './email-reply-parser.js';
-import { singleMailbox } from './mailbox.js';
+import { senderProof, singleMailbox, type SenderProof } from './mailbox.js';
 import { recordInboundReply } from './feedback.js';
 
 type DB = LibSQLDatabase<typeof schema>;
@@ -17,6 +17,8 @@ export type ParsedInboundEmail = {
   text: string;
   headers: Record<string, string>;
   messageId: string;
+  /** What the mail server could prove about `fromAddress`, which on its own is only text. */
+  senderProof: SenderProof;
 };
 
 export type InboundResult = { status: 'recorded' | 'ignored'; reason?: string };
@@ -53,6 +55,12 @@ export async function processInboundEmail(
   if (!from || from !== singleMailbox(row.userEmail)) {
     console.warn(`[inbound] ${email.fromAddress} does not own feedback ${feedbackId}; dropped`);
     return { status: 'ignored', reason: 'sender mismatch' };
+  }
+
+  // The From is the author's, but a From is only text, so it counts only when the mail server proved it.
+  if (!email.senderProof.proven) {
+    console.warn(`[inbound] a reply to feedback ${feedbackId} was refused: its From is not proven (${email.senderProof.verdicts})`);
+    return { status: 'ignored', reason: 'sender not proven' };
   }
 
   const body = stripQuotedReply(email.text);
@@ -96,6 +104,7 @@ export async function fetchInboundEmail(data: ReceivedEmailData): Promise<Parsed
     fromAddress: full.from ?? data.from ?? '',
     text: full.text ?? '',
     headers: full.headers ?? {},
+    senderProof: senderProof(full),
     messageId: data.message_id ?? data.email_id,
   };
 }
