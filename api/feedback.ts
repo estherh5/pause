@@ -5,7 +5,7 @@ import { feedback } from '../db/schema.js';
 import { one, readBody, requireMember, requireOwner, uid } from '../lib/api-helpers.js';
 import { withFlare } from '../lib/flare-server.js';
 import { appendAdminReply, FeedbackReplyValidationError, listThreadsFor, stripEmailTelemetry } from '../lib/feedback.js';
-import { makeFeedbackReplySender } from '../lib/feedback-email.js';
+import { makeFeedbackReplySender, sendNewFeedbackNotice } from '../lib/feedback-email.js';
 
 const TYPES = ['bug', 'idea', 'other'];
 const MAX_MESSAGE = 5000;
@@ -127,6 +127,8 @@ async function handler(req: VercelRequest, res: VercelResponse) {
         createdAt: new Date().toISOString(),
       })
       .returning();
+    // Before the response: Vercel stops the function once it is sent.
+    await sendNewFeedbackNotice({ feedbackId: row.id, notify, type, message, userEmail: email, pageUrl: row.pageUrl });
     res.status(201).json(row);
     return;
   }

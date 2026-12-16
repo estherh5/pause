@@ -3,7 +3,7 @@ import { makeMigratedDb } from '../test/db-from-migrations.js';
 import { callHandler } from '../test/http.js';
 import { invites, feedback, feedbackMessages } from '../db/schema.js';
 
-const h = vi.hoisted(() => ({ db: null as never, email: null as string | null }));
+const h = vi.hoisted(() => ({ db: null as never, email: null as string | null, notice: vi.fn(async (_input: unknown) => {}) }));
 vi.mock('../db/index.js', () => ({ get db() { return h.db; } }));
 vi.mock('../lib/session.js', () => ({
   sessionEmail: async () => h.email,
@@ -11,6 +11,7 @@ vi.mock('../lib/session.js', () => ({
 }));
 vi.mock('../lib/feedback-email.js', () => ({
   makeFeedbackReplySender: () => async () => 'sent' as const,
+  sendNewFeedbackNotice: h.notice,
 }));
 const handler = (await import('./feedback.js')).default;
 const db = () => h.db as Awaited<ReturnType<typeof makeMigratedDb>>;
@@ -23,6 +24,7 @@ const call = (opts: Parameters<typeof callHandler>[1]) => callHandler(handler, o
 const file = (message = 'it broke') => call({ method: 'POST', body: { type: 'bug', message, pageUrl: '/stats', notify: true } });
 
 beforeEach(async () => {
+  h.notice.mockClear();
   h.db = (await makeMigratedDb()) as never;
   for (const e of [A, B]) await db().insert(invites).values({ id: e, email: e, token: `t${e}`, createdAt: 1, expiresAt: 2, acceptedAt: 3 });
   as(A);
@@ -46,6 +48,11 @@ describe('filing', () => {
   });
   it('rejects an empty message with 400', async () => {
     expect((await file('   ')).status).toBe(400);
+    expect(h.notice).not.toHaveBeenCalled();
+  });
+  it('tells the owner, with the thread their answer posts to', async () => {
+    const { id } = (await file()).body as { id: string };
+    expect(h.notice.mock.calls).toEqual([[{ feedbackId: id, notify: true, type: 'bug', message: 'it broke', userEmail: A, pageUrl: '/stats' }]]);
   });
 });
 
