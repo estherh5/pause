@@ -4,6 +4,7 @@ import * as schema from '../db/schema.js';
 import { feedback } from '../db/schema.js';
 import { decodeReplyAddress } from './feedback-thread-address.js';
 import { stripQuotedReply, isAutoReply } from './email-reply-parser.js';
+import { singleMailbox } from './mailbox.js';
 import { recordInboundReply } from './feedback.js';
 
 type DB = LibSQLDatabase<typeof schema>;
@@ -22,7 +23,7 @@ export type InboundResult = { status: 'recorded' | 'ignored'; reason?: string };
 
 const EXCERPT_MAX = 280;
 
-/** Fully tested core: decode → verify → parse → record → notify. Every
+/** Fully tested core: decode → verify sender → parse → record → notify. Every
  *  rejection is a quiet { status: 'ignored' }, never a throw: the shared
  *  crystalprism.io inbox delivers every app's mail to every app. */
 export async function processInboundEmail(
@@ -43,6 +44,17 @@ export async function processInboundEmail(
   const [row] = await db.select().from(feedback).where(eq(feedback.id, feedbackId)).limit(1);
   if (!row) return { status: 'ignored', reason: 'feedback not found' };
 
+  // A reply address is a bearer token: it rides in the notification mail and in
+  // every forward of it. Its HMAC proves which thread the mail is for, never who
+  // sent it, so only the thread's own author may add to it. Unlike the quiet
+  // exits above this is logged: it is an attempt, or a real reply sent from an
+  // address the author never filed under.
+  const from = singleMailbox(email.fromAddress);
+  if (!from || from !== singleMailbox(row.userEmail)) {
+    console.warn(`[inbound] ${email.fromAddress} does not own feedback ${feedbackId}; dropped`);
+    return { status: 'ignored', reason: 'sender mismatch' };
+  }
+
   const body = stripQuotedReply(email.text);
   if (!body) return { status: 'ignored', reason: 'empty body' };
 
@@ -50,7 +62,7 @@ export async function processInboundEmail(
   if (!recorded) return { status: 'ignored', reason: 'duplicate' };
 
   const excerpt = body.length > EXCERPT_MAX ? `${body.slice(0, EXCERPT_MAX)}…` : body;
-  await onRecorded({ fromEmail: email.fromAddress, excerpt });
+  await onRecorded({ fromEmail: from, excerpt });
   return { status: 'recorded' };
 }
 
