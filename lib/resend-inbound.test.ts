@@ -86,4 +86,31 @@ describe('processInboundEmail', () => {
     expect(notify).toHaveBeenCalledTimes(1);
     expect(await thread()).toHaveLength(1);
   });
+
+  // The reply address travels in every forward of the mail, so its signature
+  // says which thread this is, never who wrote. Only the thread's author may add to it.
+  it.each([
+    ['someone else', 'someone-else@x.com'],
+    ["a display name that holds the author's address", '"U <u@x.com>" <evil@x.com>'],
+    ['two senders at once', 'u@x.com, evil@x.com'],
+    ['no sender at all', ''],
+  ])('refuses a reply from %s, leaving the thread untouched', async (_who, fromAddress) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const notify = vi.fn();
+    const res = await processInboundEmail(db, email({ fromAddress }), SECRET, notify);
+    expect(res).toEqual({ status: 'ignored', reason: 'sender mismatch' });
+    expect(await thread()).toHaveLength(0);
+    expect(notify).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+    // A recorded reply reopens the thread to 'new', so 'addressed' proves none was.
+    expect((await db.select().from(feedback))[0].status).toBe('addressed');
+    warn.mockRestore();
+  });
+
+  it('accepts the author under a display name and a different case, and names the address it checked', async () => {
+    const notify = vi.fn().mockResolvedValue(undefined);
+    const res = await processInboundEmail(db, email({ fromAddress: 'U Name <U@X.com>' }), SECRET, notify);
+    expect(res).toEqual({ status: 'recorded' });
+    expect(notify).toHaveBeenCalledWith({ fromEmail: 'u@x.com', excerpt: 'still broken' });
+  });
 });
