@@ -3,7 +3,8 @@ import { makeMigratedDb } from '../test/db-from-migrations.js';
 import { feedback, feedbackMessages } from '../db/schema.js';
 import { encodeReplyAddress, signFeedbackId } from './feedback-thread-address.js';
 import { REPLY_SEPARATOR } from './email-reply-parser.js';
-import { processInboundEmail, type ParsedInboundEmail } from './resend-inbound.js';
+import { senderProof } from './mailbox.js';
+import { fetchInboundEmail, processInboundEmail, type ParsedInboundEmail } from './resend-inbound.js';
 
 const SECRET = 'secret';
 let db: Awaited<ReturnType<typeof makeMigratedDb>>;
@@ -23,6 +24,7 @@ function email(over: Partial<ParsedInboundEmail>): ParsedInboundEmail {
     text: `still broken\n\n${REPLY_SEPARATOR}\n> old`,
     headers: {},
     messageId: 'm-1',
+    senderProof: { proven: true, verdicts: 'test' },
     ...over,
   };
 }
@@ -112,5 +114,36 @@ describe('processInboundEmail', () => {
     const res = await processInboundEmail(db, email({ fromAddress: 'U Name <U@X.com>' }), SECRET, notify);
     expect(res).toEqual({ status: 'recorded' });
     expect(notify).toHaveBeenCalledWith({ fromEmail: 'u@x.com', excerpt: 'still broken' });
+  });
+});
+
+describe('a From the mail server could not prove', () => {
+  it.each([
+    ['a faked address at a p=none domain such as gmail.com', { spf: 'pass', dkim: 'gray', dmarc: 'gray' }],
+    ['a DMARC failure', { spf: 'fail', dkim: 'fail', dmarc: 'fail' }],
+    ['mail with no result at all', undefined],
+  ])('refuses %s, though it names the thread author', async (_what, authentication) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const before = (await thread()).length;
+    const notify = vi.fn(async () => {});
+
+    const result = await processInboundEmail(
+      db, email({ messageId: 'unproven-1', senderProof: senderProof({ authentication }) }), SECRET, notify,
+    );
+
+    expect(result).toEqual({ status: 'ignored', reason: 'sender not proven' });
+    expect(notify).not.toHaveBeenCalled();
+    expect((await thread()).length).toBe(before);
+    warn.mockRestore();
+  });
+
+  it('reads the verdicts off the email Resend returns', async () => {
+    let authentication: unknown = { spf: 'pass', dkim: 'pass', dmarc: 'pass' };
+    const get = async () => ({ data: { from: 'a@b.c', to: [], text: 'hi', headers: {}, created_at: '2026-12-16T00:00:00Z', authentication }, error: null });
+    vi.doMock('resend', () => ({ Resend: class { emails = { receiving: { get } }; } }));
+    expect((await fetchInboundEmail({ email_id: 'e1' })).senderProof).toEqual({ proven: true, verdicts: 'spf=pass dkim=pass dmarc=pass' });
+    authentication = undefined;
+    expect((await fetchInboundEmail({ email_id: 'e1' })).senderProof.proven).toBe(false);
+    vi.doUnmock('resend');
   });
 });

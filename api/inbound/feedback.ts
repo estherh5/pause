@@ -90,6 +90,10 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   try {
     const email = await fetchInboundEmail(payload.data);
     const result = await processInboundEmail(db, email, secret, sendInboundReplyNotification);
+    if (result.reason === 'sender not proven') {
+      // All three 'missing' means Resend stopped sending its verdicts, and every reply is being refused.
+      await reportServerError(new Error(`An emailed feedback reply was refused: its From address is not proven (${email.senderProof.verdicts})`), '/api/inbound/feedback');
+    }
     res.status(200).json({ ok: true, ...result });
   } catch (err) {
     console.error('[inbound] processing failed:', err);
