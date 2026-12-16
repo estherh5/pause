@@ -123,17 +123,48 @@ export function buildInboundReplyNotification(input: { fromEmail: string; excerp
   return { subject, html, text };
 }
 
-/** Tells the owner (OWNER_EMAIL) that a user replied by email. Best-effort:
- *  logs and returns, never throws — the reply is already recorded. */
-export async function sendInboundReplyNotification(input: NoticeThread & { fromEmail: string; excerpt: string }): Promise<void> {
+export type NewFeedback = { type: string; message: string; userEmail: string; pageUrl: string | null };
+
+/** The page the feedback is about, when it is one of Pause's own. The address comes from the sender's browser, so anything
+ *  else is left out of the mail. */
+function ownPage(pageUrl: string | null): URL | null {
+  const url = pageUrl && URL.canParse(pageUrl) ? new URL(pageUrl) : null;
+  return url?.origin === new URL(APP_URL).origin ? url : null;
+}
+
+/** The owner-facing "someone sent feedback" notice. Pure + exported for testing. */
+export function buildNewFeedbackNotice(input: NewFeedback, offer: AnswerOffer = NO_OFFER): {
+  subject: string;
+  html: string;
+  text: string;
+} {
+  const href = `${APP_URL}/admin/feedback`;
+  const type = input.type.charAt(0).toUpperCase() + input.type.slice(1);
+  const page = ownPage(input.pageUrl);
+  const html = offer.cutHtml + renderEmailShell({
+    kicker: `FEEDBACK · ${type.toUpperCase()}`,
+    meta: `From ${input.userEmail}`,
+    metaLink: page ? { label: `${page.pathname}${page.search}`, href: page.href } : undefined,
+    body: replyBodyHtml(input.message) + offer.lineHtml,
+    cta: { label: 'Open feedback triage', href },
+  });
+  const text =
+    `${offer.cutText}${type} from ${input.userEmail}\n${page ? `Page: ${page.href}\n` : ''}` +
+    `\n${input.message}\n\n${offer.lineText}Open feedback triage: ${href}\n`;
+  return { subject: `[Pause] ${type} from ${input.userEmail}`, html, text };
+}
+
+/** Emails the owner (OWNER_EMAIL) a notice they can answer by replying. Best-effort: logs and returns, never throws, because
+ *  what it is about is already saved. */
+async function notifyOwner(what: string, thread: NoticeThread, author: string, build: (offer: AnswerOffer) => { subject: string; html: string; text: string }): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
-    console.warn('[feedback] RESEND_API_KEY not set — skipping inbound-reply notification');
+    console.warn(`[feedback] RESEND_API_KEY not set — skipping ${what} notification`);
     return;
   }
   try {
-    const offer = answerOffer(input, input.fromEmail);
-    const { subject, html, text } = buildInboundReplyNotification(input, offer);
+    const offer = answerOffer(thread, author);
+    const { subject, html, text } = build(offer);
     const { error } = await new Resend(apiKey).emails.send({
       from: FROM,
       to: ownerEmail(),
@@ -142,8 +173,16 @@ export async function sendInboundReplyNotification(input: NoticeThread & { fromE
       html: wrapEmailDocument(html),
       replyTo: offer.replyTo,
     });
-    if (error) console.error('[feedback] inbound-reply notification failed:', error);
+    if (error) console.error(`[feedback] ${what} notification failed:`, error);
   } catch (err) {
-    console.error('[feedback] inbound-reply notification threw:', err);
+    console.error(`[feedback] ${what} notification threw:`, err);
   }
 }
+
+/** Tells the owner that someone sent feedback. */
+export const sendNewFeedbackNotice = (input: NoticeThread & NewFeedback): Promise<void> =>
+  notifyOwner('new-feedback', input, input.userEmail, (offer) => buildNewFeedbackNotice(input, offer));
+
+/** Tells the owner that a user replied by email. */
+export const sendInboundReplyNotification = (input: NoticeThread & { fromEmail: string; excerpt: string }): Promise<void> =>
+  notifyOwner('inbound-reply', input, input.fromEmail, (offer) => buildInboundReplyNotification(input, offer));
