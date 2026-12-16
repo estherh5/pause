@@ -19,7 +19,8 @@ vi.mock('../../lib/resend-inbound.js', async (importOriginal) => ({
   }),
 }));
 const notify = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../../lib/feedback-email.js', () => ({ sendInboundReplyNotification: notify }));
+const sendAnswer = vi.hoisted(() => vi.fn(async () => 'sent' as 'sent' | 'failed'));
+vi.mock('../../lib/feedback-email.js', () => ({ sendInboundReplyNotification: notify, makeFeedbackReplySender: () => sendAnswer }));
 
 const report = vi.hoisted(() => vi.fn(async (_err: unknown, _path: string) => {}));
 vi.mock('../../lib/flare-server.js', async (importOriginal) => ({
@@ -133,7 +134,7 @@ describe('POST /api/inbound/feedback — signed', () => {
     const [m] = await db().select().from(feedbackMessages);
     expect(m).toMatchObject({ author: 'user', channel: 'email', body: 'still broken', sourceMessageId: '<m-1@mail.example>' });
     expect((await db().select().from(feedback))[0].status).toBe('new');
-    expect(notify).toHaveBeenCalledWith({ fromEmail: 'u@x.com', excerpt: 'still broken' });
+    expect(notify).toHaveBeenCalledWith({ feedbackId: 'f1', notify: true, fromEmail: 'u@x.com', excerpt: 'still broken' });
   });
 
   it('401s when the body differs by one byte from what was signed', async () => {
@@ -200,5 +201,37 @@ describe('POST /api/inbound/feedback — signed', () => {
     expect(out).toMatchObject({ status: 200, body: { ok: false, error: 'processing failed' } });
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+});
+
+describe("POST /api/inbound/feedback — the owner's answer to a notice", () => {
+  const answer = (over: Partial<ParsedInboundEmail> = {}) => mail({
+    toAddresses: [encodeReplyAddress('f1', REPLY_SECRET, 'crystalprism.io', 'admin')], fromAddress: 'boss@example.com', text: 'Fixed today.', ...over,
+  });
+  beforeEach(() => { process.env.OWNER_EMAIL = 'boss@example.com'; });
+  afterEach(() => { delete process.env.OWNER_EMAIL; });
+
+  it('posts it as the owner and sends it on as the admin page would, with no notice or report', async () => {
+    h.fetched = answer();
+    expect(await signed()).toMatchObject({ status: 200, body: { ok: true, status: 'recorded', role: 'admin', emailStatus: 'sent' } });
+    expect((await db().select().from(feedbackMessages))[0]).toMatchObject({ author: 'admin', channel: 'email', body: 'Fixed today.' });
+    expect(sendAnswer).toHaveBeenCalledTimes(1);
+    expect(notify).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('reports an answer that was not posted, and one that was posted but not emailed, and no repeat', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    h.fetched = answer({ fromAddress: 'u@x.com' });
+    await signed();
+    expect(await db().select().from(feedbackMessages)).toHaveLength(0);
+    expect((report.mock.calls[0][0] as Error).message).toContain('sender mismatch');
+    sendAnswer.mockResolvedValueOnce('failed');
+    h.fetched = answer();
+    await signed();
+    expect(report).toHaveBeenCalledTimes(2);
+    await signed();
+    expect(report).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
   });
 });

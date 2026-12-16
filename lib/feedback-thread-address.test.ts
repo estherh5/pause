@@ -9,7 +9,7 @@ describe("feedback-thread-address", () => {
     const addr = encodeReplyAddress(ID, SECRET, "crystalprism.io");
     expect(addr).toBe(`reply+${APP_PREFIX}.${ID}.${signFeedbackId(ID, SECRET)}@crystalprism.io`);
     const decoded = decodeReplyAddress(addr, SECRET);
-    expect(decoded).toEqual({ ok: true, feedbackId: ID });
+    expect(decoded).toEqual({ ok: true, feedbackId: ID, role: "user" });
   });
 
   it("rejects a tampered signature", () => {
@@ -33,6 +33,12 @@ describe("feedback-thread-address", () => {
 
   it("decodes case-insensitively (some MTAs lowercase the local part)", () => {
     const addr = encodeReplyAddress(ID, SECRET, "crystalprism.io").toUpperCase();
-    expect(decodeReplyAddress(addr, SECRET)).toEqual({ ok: true, feedbackId: ID });
+    expect(decodeReplyAddress(addr, SECRET)).toEqual({ ok: true, feedbackId: ID, role: "user" });
+  });
+
+  it("gives each role its own address, and tells which one a reply came to", () => {
+    const owner = encodeReplyAddress(ID, SECRET, "crystalprism.io", "admin");
+    expect(owner).not.toBe(encodeReplyAddress(ID, SECRET, "crystalprism.io"));
+    expect(decodeReplyAddress(owner, SECRET)).toEqual({ ok: true, feedbackId: ID, role: "admin" });
   });
 });

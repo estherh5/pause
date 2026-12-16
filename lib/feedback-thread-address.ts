@@ -10,16 +10,23 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 export const APP_PREFIX = "a";
 const SIG_LEN = 16; // hex chars of the truncated HMAC-SHA256
 
-export function signFeedbackId(feedbackId: string, secret: string): string {
-  return createHmac("sha256", secret).update(`${APP_PREFIX}.${feedbackId}`).digest("hex").slice(0, SIG_LEN);
+/** Whose answers an address takes. Each thread has one address per role: the author's goes out with the owner's reply, the
+ *  owner's with a notice. The From cannot tell them apart, because the owner can be a thread's author too. */
+export type ReplyRole = "admin" | "user";
+
+// The role is in what is signed, not in the address: the part before the @ is at mail's limit of 64 characters. An id
+// never holds a dot (the decoder splits on it), so "admin.<id>" cannot be some other thread's id.
+export function signFeedbackId(feedbackId: string, secret: string, role: ReplyRole = "user"): string {
+  const subject = role === "admin" ? `${APP_PREFIX}.admin.${feedbackId}` : `${APP_PREFIX}.${feedbackId}`;
+  return createHmac("sha256", secret).update(subject).digest("hex").slice(0, SIG_LEN);
 }
 
 /** Full reply address, e.g. `reply+a.<uuid>.<sig>@crystalprism.io`. */
-export function encodeReplyAddress(feedbackId: string, secret: string, domain: string): string {
-  return `reply+${APP_PREFIX}.${feedbackId}.${signFeedbackId(feedbackId, secret)}@${domain}`;
+export function encodeReplyAddress(feedbackId: string, secret: string, domain: string, role: ReplyRole = "user"): string {
+  return `reply+${APP_PREFIX}.${feedbackId}.${signFeedbackId(feedbackId, secret, role)}@${domain}`;
 }
 
-export type DecodedReply = { ok: true; feedbackId: string } | { ok: false; reason: string };
+export type DecodedReply = { ok: true; feedbackId: string; role: ReplyRole } | { ok: false; reason: string };
 
 export function decodeReplyAddress(address: string, secret: string): DecodedReply {
   const local = address.split("@")[0]?.trim().toLowerCase();
@@ -29,9 +36,10 @@ export function decodeReplyAddress(address: string, secret: string): DecodedRepl
   if (parts.length !== 3) return { ok: false, reason: "malformed" };
   const [prefix, feedbackId, sig] = parts;
   if (prefix !== APP_PREFIX) return { ok: false, reason: "wrong app" };
-  const expected = signFeedbackId(feedbackId, secret);
   const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, reason: "bad signature" };
-  return { ok: true, feedbackId };
+  for (const role of ["user", "admin"] as const) {
+    const b = Buffer.from(signFeedbackId(feedbackId, secret, role));
+    if (a.length === b.length && timingSafeEqual(a, b)) return { ok: true, feedbackId, role };
+  }
+  return { ok: false, reason: "bad signature" };
 }

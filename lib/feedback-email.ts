@@ -3,6 +3,7 @@ import { EMAIL_THEME, renderEmailShell, wrapEmailDocument } from './email-shell.
 import { FROM } from './email.js';
 import { noteToHtml } from '../src/lib/note-markdown.js';
 import { REPLY_SEPARATOR } from './email-reply-parser.js';
+import { answerOffer, NO_OFFER, type AnswerOffer, type NoticeThread } from './feedback-answer.js';
 import { encodeReplyAddress } from './feedback-thread-address.js';
 import { ownerEmail } from './admission.js';
 
@@ -104,7 +105,7 @@ export function makeFeedbackReplySender() {
 
 /** The owner-facing "a user replied by email" notification. Pure + exported
  *  for testing. */
-export function buildInboundReplyNotification(input: { fromEmail: string; excerpt: string }): {
+export function buildInboundReplyNotification(input: { fromEmail: string; excerpt: string }, offer: AnswerOffer = NO_OFFER): {
   subject: string;
   html: string;
   text: string;
@@ -112,32 +113,34 @@ export function buildInboundReplyNotification(input: { fromEmail: string; excerp
   const href = `${APP_URL}/admin/feedback`;
   const subject = `↩︎ New feedback reply from ${input.fromEmail}`;
   // No heading: the kicker already names what this is.
-  const html = renderEmailShell({
+  const html = offer.cutHtml + renderEmailShell({
     kicker: 'FEEDBACK REPLY',
     meta: `${input.fromEmail} replied`,
-    body: replyBodyHtml(input.excerpt),
+    body: replyBodyHtml(input.excerpt) + offer.lineHtml,
     cta: { label: 'Open feedback triage', href },
   });
-  const text = `${input.fromEmail} replied to feedback:\n\n${input.excerpt}\n\nOpen: ${href}\n`;
+  const text = `${offer.cutText}${input.fromEmail} replied to feedback:\n\n${input.excerpt}\n\n${offer.lineText}Open: ${href}\n`;
   return { subject, html, text };
 }
 
 /** Tells the owner (OWNER_EMAIL) that a user replied by email. Best-effort:
  *  logs and returns, never throws — the reply is already recorded. */
-export async function sendInboundReplyNotification(input: { fromEmail: string; excerpt: string }): Promise<void> {
+export async function sendInboundReplyNotification(input: NoticeThread & { fromEmail: string; excerpt: string }): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) {
     console.warn('[feedback] RESEND_API_KEY not set — skipping inbound-reply notification');
     return;
   }
   try {
-    const { subject, html, text } = buildInboundReplyNotification(input);
+    const offer = answerOffer(input, input.fromEmail);
+    const { subject, html, text } = buildInboundReplyNotification(input, offer);
     const { error } = await new Resend(apiKey).emails.send({
       from: FROM,
       to: ownerEmail(),
       subject,
       text,
       html: wrapEmailDocument(html),
+      replyTo: offer.replyTo,
     });
     if (error) console.error('[feedback] inbound-reply notification failed:', error);
   } catch (err) {

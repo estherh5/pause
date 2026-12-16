@@ -13,6 +13,9 @@ export const MAX_REPLY_LENGTH = 5000;
 /** Thrown by appendAdminReply for a bad reply body — safe to surface to the admin as-is. */
 export class FeedbackReplyValidationError extends Error {}
 
+/** Thrown by appendAdminReply when the mail with this provider id is already in the thread. */
+export class AlreadyPostedError extends Error {}
+
 /** Sends a conversation reply email and reports what actually happened. */
 export type ReplySender = (feedback: FeedbackRow, body: string) => Promise<EmailOutcome>;
 
@@ -51,13 +54,13 @@ export function stripEmailTelemetry(
  * message row (fleet-standard opt-in semantics). Never throws on a
  * failed send; a failed email still leaves the reply posted. Bumps
  * feedback.updatedAt but never touches feedback.status (that's a separate
- * action). Always channel 'web' — inbound email replies go through
- * recordInboundReply instead.
+ * action). The one way an owner's reply is stored: from the admin page, or,
+ * with a `sourceMessageId`, from their emailed answer to a notice.
  */
 export async function appendAdminReply(
   db: DB,
   sender: ReplySender,
-  input: { feedback: FeedbackRow; body: string },
+  input: { feedback: FeedbackRow; body: string; sourceMessageId?: string },
 ): Promise<FeedbackMessageRow> {
   const body = input.body.trim();
   if (!body) throw new FeedbackReplyValidationError('Enter a reply.');
@@ -69,15 +72,18 @@ export async function appendAdminReply(
   const createdAt = new Date().toISOString();
   const shouldSend = Boolean(input.feedback.notify && input.feedback.userEmail && input.feedback.userEmail.trim());
 
-  await db.insert(feedbackMessages).values({
+  // The row goes in before any email goes out, so a repeat delivery stops at the unique source_message_id and emails nobody.
+  const [posted] = await db.insert(feedbackMessages).values({
     id,
     feedbackId: input.feedback.id,
     author: 'admin',
-    channel: 'web',
+    channel: input.sourceMessageId ? 'email' : 'web',
     body,
+    sourceMessageId: input.sourceMessageId ?? null,
     emailStatus: null,
     createdAt,
-  });
+  }).onConflictDoNothing().returning({ id: feedbackMessages.id });
+  if (!posted) throw new AlreadyPostedError();
 
   let emailStatus: EmailOutcome = 'skipped';
   if (shouldSend) {

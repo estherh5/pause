@@ -2,10 +2,11 @@ import { eq } from 'drizzle-orm';
 import type { LibSQLDatabase } from 'drizzle-orm/libsql';
 import * as schema from '../db/schema.js';
 import { feedback } from '../db/schema.js';
-import { decodeReplyAddress } from './feedback-thread-address.js';
-import { stripQuotedReply, isAutoReply } from './email-reply-parser.js';
+import { decodeReplyAddress, type ReplyRole } from './feedback-thread-address.js';
+import { isAutoReply, stripOwnSignature, stripQuotedReply } from './email-reply-parser.js';
 import { senderProof, singleMailbox, type SenderProof } from './mailbox.js';
-import { recordInboundReply } from './feedback.js';
+import { AlreadyPostedError, appendAdminReply, FeedbackReplyValidationError, recordInboundReply, type ReplySender } from './feedback.js';
+import type { NoticeThread } from './feedback-answer.js';
 
 type DB = LibSQLDatabase<typeof schema>;
 
@@ -21,7 +22,14 @@ export type ParsedInboundEmail = {
   senderProof: SenderProof;
 };
 
-export type InboundResult = { status: 'recorded' | 'ignored'; reason?: string };
+/** `role` and `emailStatus` are set for the owner's own answers only. */
+export type InboundResult = { status: 'recorded' | 'ignored'; reason?: string; role?: 'admin'; emailStatus?: string | null };
+
+/** What the owner's notice needs about a reply: whose it is, in which thread, and whether an answer would be emailed. */
+export type InboundReply = NoticeThread & { fromEmail: string; excerpt: string };
+
+/** Who may answer as the owner, and how the author then hears of it. */
+export type OwnerReplies = { is: (email: string) => boolean; send: ReplySender };
 
 const EXCERPT_MAX = 280;
 
@@ -32,19 +40,21 @@ export async function processInboundEmail(
   db: DB,
   email: ParsedInboundEmail,
   secret: string,
-  onRecorded: (info: { fromEmail: string; excerpt: string }) => Promise<void>,
+  onRecorded: (info: InboundReply) => Promise<void>,
+  owner?: OwnerReplies,
 ): Promise<InboundResult> {
-  let feedbackId: string | null = null;
+  let feedbackId: string | null = null, role: ReplyRole = 'user';
   for (const addr of email.toAddresses) {
     const decoded = decodeReplyAddress(addr, secret);
-    if (decoded.ok) { feedbackId = decoded.feedbackId; break; }
+    if (decoded.ok) { feedbackId = decoded.feedbackId; role = decoded.role; break; }
   }
   if (!feedbackId) return { status: 'ignored', reason: 'no matching address' };
 
   if (isAutoReply(email.headers)) return { status: 'ignored', reason: 'auto-reply' };
 
   const [row] = await db.select().from(feedback).where(eq(feedback.id, feedbackId)).limit(1);
-  if (!row) return { status: 'ignored', reason: 'feedback not found' };
+  if (!row) return { status: 'ignored', reason: 'feedback not found', ...(role === 'admin' && { role }) };
+  if (role === 'admin') return postOwnerAnswer(db, email, row, owner);
 
   // A reply address is a bearer token: it rides in the notification mail and in
   // every forward of it. Its HMAC proves which thread the mail is for, never who
@@ -70,8 +80,31 @@ export async function processInboundEmail(
   if (!recorded) return { status: 'ignored', reason: 'duplicate' };
 
   const excerpt = body.length > EXCERPT_MAX ? `${body.slice(0, EXCERPT_MAX)}…` : body;
-  await onRecorded({ fromEmail: from, excerpt });
+  await onRecorded({ feedbackId, notify: row.notify, fromEmail: from, excerpt });
   return { status: 'recorded' };
+}
+
+/** The owner's answer to a notice, posted and emailed on as one written on the admin page is. The address proves only that
+ *  the mail is for the owner's side of this thread, so it counts only when it comes, proven, from the owner. Every refusal
+ *  but a repeat carries `role`, and the route reports it. */
+async function postOwnerAnswer(db: DB, email: ParsedInboundEmail, row: typeof feedback.$inferSelect, owner?: OwnerReplies): Promise<InboundResult> {
+  const refused = (reason: string): InboundResult => {
+    console.warn(`[inbound] the owner's answer to feedback ${row.id} was not posted: ${reason}`);
+    return { status: 'ignored', reason, role: 'admin' };
+  };
+  const from = singleMailbox(email.fromAddress);
+  if (!from || !owner?.is(from)) return refused('sender mismatch');
+  if (!email.senderProof.proven) return refused('sender not proven');
+  const body = stripOwnSignature(stripQuotedReply(email.text), from);
+  if (!body) return refused('empty body');
+  try {
+    const { emailStatus } = await appendAdminReply(db, owner.send, { feedback: row, body, sourceMessageId: email.messageId });
+    return { status: 'recorded', role: 'admin', emailStatus };
+  } catch (err) {
+    if (err instanceof AlreadyPostedError) return { status: 'ignored', reason: 'duplicate' };
+    if (err instanceof FeedbackReplyValidationError) return refused(err.message);
+    throw err;
+  }
 }
 
 // ─── Resend adapter ──────────────────────────────────────────────────────────

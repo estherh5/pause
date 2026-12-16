@@ -50,3 +50,13 @@ export function isAutoReply(headers: Record<string, string>): boolean {
   if (get("X-Autoreply") === "yes" || get("X-Autorespond")) return true;
   return false;
 }
+
+/** Drops the sender's own signature. Gmail can send one with no "-- " line above it, so nothing marks it except that the
+ *  last paragraph ends with the sender's address. One line alone is kept: it can be the answer. */
+export function stripOwnSignature(text: string, address: string): string {
+  const lines = text.trimEnd().split("\n").map((l) => l.trim());
+  const start = lines.lastIndexOf("") + 1;
+  const last = lines[lines.length - 1].replace(/^<(.*)>$/, "$1");
+  if (lines.length - start < 2 || last.toLowerCase() !== address.toLowerCase()) return text;
+  return text.split("\n").slice(0, start).join("\n").trim();
+}
