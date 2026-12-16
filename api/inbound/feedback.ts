@@ -2,7 +2,8 @@ import type { IncomingMessage } from 'node:http';
 import type { VercelRequest, VercelResponse } from '../../lib/vercel.js';
 import { db } from '../../db/index.js';
 import { processInboundEmail, fetchInboundEmail, type ReceivedEmailData } from '../../lib/resend-inbound.js';
-import { sendInboundReplyNotification } from '../../lib/feedback-email.js';
+import { ownerEmail } from '../../lib/admission.js';
+import { makeFeedbackReplySender, sendInboundReplyNotification } from '../../lib/feedback-email.js';
 import { verifySvixSignature } from '../../lib/svix-verify.js';
 import { reportServerError, withFlare } from '../../lib/flare-server.js';
 
@@ -89,10 +90,15 @@ async function handler(req: VercelRequest, res: VercelResponse) {
   }
   try {
     const email = await fetchInboundEmail(payload.data);
-    const result = await processInboundEmail(db, email, secret, sendInboundReplyNotification);
+    const result = await processInboundEmail(db, email, secret, sendInboundReplyNotification, { is: (from) => from === ownerEmail(), send: makeFeedbackReplySender() });
     if (result.reason === 'sender not proven') {
       // All three 'missing' means Resend stopped sending its verdicts, and every reply is being refused.
       await reportServerError(new Error(`An emailed feedback reply was refused: its From address is not proven (${email.senderProof.verdicts})`), '/api/inbound/feedback');
+    } else if (result.role === 'admin' && result.status === 'ignored') {
+      // To the owner, an answer that was not posted looks exactly like one that was.
+      await reportServerError(new Error(`The owner's emailed answer was not posted: ${result.reason}`), '/api/inbound/feedback');
+    } else if (result.emailStatus === 'failed') {
+      await reportServerError(new Error("The owner's emailed answer was posted, but the email to the author failed"), '/api/inbound/feedback');
     }
     res.status(200).json({ ok: true, ...result });
   } catch (err) {

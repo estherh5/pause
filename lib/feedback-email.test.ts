@@ -123,7 +123,7 @@ describe('makeFeedbackReplySender', () => {
     await makeFeedbackReplySender()({ id: 'fb-1', userEmail: 'friend@example.com' }, 'body text');
     const replyTo = send.mock.calls[0][0].replyTo as string;
     expect(replyTo).toMatch(/^reply\+a\.fb-1\.[0-9a-f]{16}@crystalprism\.io$/);
-    expect(decodeReplyAddress(replyTo, 'reply-secret')).toEqual({ ok: true, feedbackId: 'fb-1' });
+    expect(decodeReplyAddress(replyTo, 'reply-secret')).toEqual({ ok: true, feedbackId: 'fb-1', role: 'user' });
     expect(decodeReplyAddress(replyTo, 'other-secret').ok).toBe(false);
   });
 
@@ -149,7 +149,7 @@ describe('sendInboundReplyNotification', () => {
 
   it('emails the owner (OWNER_EMAIL) with the excerpt and a triage link', async () => {
     process.env.OWNER_EMAIL = 'Owner@Example.com';
-    await sendInboundReplyNotification({ fromEmail: 'u@x.com', excerpt: 'still broken' });
+    await sendInboundReplyNotification({ feedbackId: 'fb-1', notify: true, fromEmail: 'u@x.com', excerpt: 'still broken' });
     const msg = send.mock.calls[0][0];
     expect(msg.to).toBe('owner@example.com');
     expect(msg.subject).toContain('u@x.com');
@@ -160,7 +160,7 @@ describe('sendInboundReplyNotification', () => {
   it('never throws when the send rejects', async () => {
     send.mockRejectedValue(new Error('resend down'));
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    await expect(sendInboundReplyNotification({ fromEmail: 'u@x.com', excerpt: 'x' })).resolves.toBeUndefined();
+    await expect(sendInboundReplyNotification({ feedbackId: 'fb-1', notify: true, fromEmail: 'u@x.com', excerpt: 'x' })).resolves.toBeUndefined();
     spy.mockRestore();
   });
 });

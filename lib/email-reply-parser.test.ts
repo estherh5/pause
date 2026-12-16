@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { stripQuotedReply, isAutoReply, REPLY_SEPARATOR } from "./email-reply-parser";
+import { stripQuotedReply, isAutoReply, REPLY_SEPARATOR, stripOwnSignature } from "./email-reply-parser.js";
 
 describe("stripQuotedReply", () => {
   it("keeps only text above our sentinel separator", () => {
@@ -35,5 +35,19 @@ describe("isAutoReply", () => {
   });
   it("is false for a normal reply", () => {
     expect(isAutoReply({ From: "user@example.com" })).toBe(false);
+  });
+});
+
+describe("stripOwnSignature", () => {
+  const me = "boss@example.com";
+  it("drops a last paragraph that ends with the sender's own address", () => {
+    expect(stripOwnSignature("Test reply\n\n\nThe Boss\nJob Title\nboss@example.com", me)).toBe("Test reply");
+    expect(stripOwnSignature("One\n\nTwo\n \nThe Boss\n<Boss@Example.com>", me)).toBe("One\n\nTwo");
+  });
+  it("is empty when the signature is all there is", () => {
+    expect(stripOwnSignature("The Boss\nJob Title\nboss@example.com", me)).toBe("");
+  });
+  it("keeps everything else: no signature, another address, an address given as the answer", () => {
+    for (const text of ["Test reply", "Hi\n\nAnn\nann@example.com", "Write to me:\n\nboss@example.com", "boss@example.com", "Mail boss@example.com\nor call\n\nThanks\nBoss"]) expect(stripOwnSignature(text, me)).toBe(text);
   });
 });

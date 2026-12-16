@@ -4,7 +4,7 @@ import { feedback, feedbackMessages } from '../db/schema.js';
 import { encodeReplyAddress, signFeedbackId } from './feedback-thread-address.js';
 import { REPLY_SEPARATOR } from './email-reply-parser.js';
 import { senderProof } from './mailbox.js';
-import { fetchInboundEmail, processInboundEmail, type ParsedInboundEmail } from './resend-inbound.js';
+import { fetchInboundEmail, processInboundEmail, type OwnerReplies, type ParsedInboundEmail } from './resend-inbound.js';
 
 const SECRET = 'secret';
 let db: Awaited<ReturnType<typeof makeMigratedDb>>;
@@ -36,7 +36,7 @@ describe('processInboundEmail', () => {
     const notify = vi.fn().mockResolvedValue(undefined);
     const res = await processInboundEmail(db, email({}), SECRET, notify);
     expect(res.status).toBe('recorded');
-    expect(notify).toHaveBeenCalledWith({ fromEmail: 'u@x.com', excerpt: 'still broken' });
+    expect(notify).toHaveBeenCalledWith({ feedbackId: 'f1', notify: true, fromEmail: 'u@x.com', excerpt: 'still broken' });
     expect((await thread()).at(-1)).toMatchObject({
       author: 'user', channel: 'email', body: 'still broken', sourceMessageId: 'm-1',
     });
@@ -113,7 +113,7 @@ describe('processInboundEmail', () => {
     const notify = vi.fn().mockResolvedValue(undefined);
     const res = await processInboundEmail(db, email({ fromAddress: 'U Name <U@X.com>' }), SECRET, notify);
     expect(res).toEqual({ status: 'recorded' });
-    expect(notify).toHaveBeenCalledWith({ fromEmail: 'u@x.com', excerpt: 'still broken' });
+    expect(notify).toHaveBeenCalledWith({ feedbackId: 'f1', notify: true, fromEmail: 'u@x.com', excerpt: 'still broken' });
   });
 });
 
@@ -145,5 +145,79 @@ describe('a From the mail server could not prove', () => {
     authentication = undefined;
     expect((await fetchInboundEmail({ email_id: 'e1' })).senderProof.proven).toBe(false);
     vi.doUnmock('resend');
+  });
+});
+
+// Each thread has two addresses, and each takes mail from one person only: the author's, and the owner's, which goes out
+// with a notice. The address says who is speaking, because the owner can be a thread's author too.
+describe("the owner answers a notice by email", () => {
+  const OWNER = "boss@example.com";
+  const send = vi.fn<OwnerReplies["send"]>();
+  const told = vi.fn(async () => {});
+  let id: string, n = 0;
+  const to = (role: "admin" | "user", thread = id) => [encodeReplyAddress(thread, SECRET, "crystalprism.io", role)];
+  const answer = (over: Partial<ParsedInboundEmail> = {}) => email({
+    toAddresses: to("admin"), fromAddress: `The Boss <${OWNER}>`, text: "Fixed today.", messageId: `answer-${++n}`, ...over,
+  });
+  const run = (mail: ParsedInboundEmail) => processInboundEmail(db, mail, SECRET, told, { is: (e) => e === OWNER, send });
+  const messages = () => db.select().from(feedbackMessages);
+  const stored = async (mail: ParsedInboundEmail) => (await messages()).filter((m) => m.sourceMessageId === mail.messageId);
+  const thread = async () => (await db.select().from(feedback)).find((f) => f.id === id)!;
+  const snapshot = async () => JSON.stringify([await db.select().from(feedback), await messages()]);
+  beforeEach(async () => {
+    id = 'f1';
+    send.mockReset().mockResolvedValue("sent");
+    told.mockClear();
+  });
+
+  it("posts it as the owner, over email, sends it to the author once, and leaves the status alone", async () => {
+    const mail = answer(), { status } = await thread();
+    expect(await run(mail)).toEqual({ status: "recorded", role: "admin", emailStatus: "sent" });
+    expect(await stored(mail)).toEqual([expect.objectContaining({ feedbackId: id, author: "admin", channel: "email", body: "Fixed today.", emailStatus: "sent" })]);
+    expect(send.mock.calls.map(([f, body]) => [f.id, f.userEmail, body])).toEqual([[id, 'u@x.com', "Fixed today."]]);
+    expect((await thread()).status).toBe(status);
+    expect(told).not.toHaveBeenCalled(); // no notice to the owner about their own answer
+  });
+
+  it("stores and sends it once when the same mail is delivered again, even at the same moment", async () => {
+    const mail = answer();
+    expect((await Promise.all([run(mail), run(mail)])).map((r) => r.status).sort()).toEqual(["ignored", "recorded"]);
+    expect(await run(mail)).toEqual({ status: "ignored", reason: "duplicate" });
+    expect(await stored(mail)).toHaveLength(1);
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps an answer whose email to the author failed, and says so", async () => {
+    send.mockResolvedValue("failed");
+    const mail = answer();
+    expect(await run(mail)).toEqual({ status: "recorded", role: "admin", emailStatus: "failed" });
+    expect((await stored(mail))[0].emailStatus).toBe("failed");
+  });
+
+  it("leaves out the signature Gmail adds with no line to mark it", async () => {
+    // The plain text of a real Gmail reply, with another person's name.
+    const mail = answer({ text: `Test reply\n\n\nThe Boss\nJob Title\n${OWNER}\n\nOn Wed, Dec 16, 2026 at 11:15 AM App <app@crystalprism.io> wrote:\n\n> App\n>\n> A re` });
+    await run(mail);
+    expect((await stored(mail))[0].body).toBe("Test reply");
+  });
+
+  it.each([
+    ["the owner's address, from the author", () => answer({ fromAddress: 'u@x.com' }), "sender mismatch", "admin"],
+    ["the owner's address, from a stranger with the owner's address as a name", () => answer({ fromAddress: `"${OWNER}" <evil@x.com>` }), "sender mismatch", "admin"],
+    ["the owner's address, from the owner but not proven", () => answer({ senderProof: senderProof({ authentication: { spf: "pass", dkim: "gray", dmarc: "gray" } }) }), "sender not proven", "admin"],
+    ["the author's address, from the owner", () => answer({ toAddresses: to("user") }), "sender mismatch", undefined],
+    ["the owner's address for a thread that is gone", () => answer({ toAddresses: to("admin", "11111111-2222-4333-8444-555555555555") }), "feedback not found", "admin"],
+    ["an auto-reply", () => answer({ headers: { "Auto-Submitted": "auto-replied" } }), "auto-reply", undefined],
+    ["nothing but a signature", () => answer({ text: `\n\nThe Boss\nJob Title\n${OWNER}\n` }), "empty body", "admin"],
+    ["more than a reply can hold, which is never cut", () => answer({ text: "x".repeat(5001) }), expect.stringContaining("5000"), "admin"],
+  ])("refuses %s, and changes and sends nothing", async (_n, make, reason, role) => {
+    const before = await snapshot(), mail = make();
+    expect(await run(mail)).toEqual({ status: "ignored", reason, role });
+    expect(await snapshot()).toBe(before);
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("refuses everyone when the caller names no owner", async () => {
+    expect(await processInboundEmail(db, answer(), SECRET, told)).toEqual({ status: "ignored", reason: "sender mismatch", role: "admin" });
   });
 });
