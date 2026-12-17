@@ -37,7 +37,7 @@ Committed doc, not scratch. Kept current by hand as work ships.
 
 ## Next
 
-- [from 2026-12-17] **Move back to TypeScript 7** once typescript-eslint supports it: `npm view typescript-eslint peerDependencies` lists a `typescript` range that includes 7. Then drop the `typescript` major ignore in `.github/dependabot.yml`. Rechecked 2026-11-26: `typescript-eslint` 8.74.0 still peers `typescript <6.1.0`. Rechecked 2026-12-17: typescript-eslint 8.76.0 still peers typescript <6.1.0. **Model: Sonnet 5.5, low effort.** A dependency bump once the upstream version cap lifts; mechanical.
+- [from 2026-12-29] **Move back to TypeScript 7** once typescript-eslint supports it: `npm view typescript-eslint peerDependencies` lists a `typescript` range that includes 7. Then drop the `typescript` major ignore in `.github/dependabot.yml`. Rechecked 2026-11-26: `typescript-eslint` 8.74.0 still peers `typescript <6.1.0`. Rechecked 2026-12-17: typescript-eslint 8.76.0 still peers typescript <6.1.0. **Model: Sonnet 5.5, low effort.** A dependency bump once the upstream version cap lifts; mechanical.
 
 ## Declined
 
