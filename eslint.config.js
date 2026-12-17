@@ -4,6 +4,12 @@ import react from 'eslint-plugin-react';
 import reactHooks from 'eslint-plugin-react-hooks';
 import reactRefresh from 'eslint-plugin-react-refresh';
 import tseslint from 'typescript-eslint';
+import { createRequire } from 'node:module';
+
+// eslint-plugin-react's `version: 'detect'` calls `context.getFilename()`, which
+// eslint 10 removed, so every rule crashes on load. Reading the installed React
+// version here keeps detect's behavior without that call.
+const reactVersion = createRequire(import.meta.url)('react/package.json').version;
 
 export default [
   {
@@ -12,7 +18,7 @@ export default [
   {
     settings: {
       react: {
-        version: 'detect',
+        version: reactVersion,
       },
     },
   },

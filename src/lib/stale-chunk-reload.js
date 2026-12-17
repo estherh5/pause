@@ -10,7 +10,7 @@ const KEY = 'pause:stale-chunk-reload-at';
 
 /** True when a reload should be attempted now; records the attempt. */
 export function shouldReload(storage, now) {
-  let last = 0;
+  let last;
   try {
     last = Number(storage.getItem(KEY)) || 0;
   } catch {
