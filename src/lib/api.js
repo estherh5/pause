@@ -19,7 +19,7 @@ async function request(path, { method = 'GET', body } = {}) {
   });
   if (res.status === 204) return null;
   const text = await res.text();
-  let data = null;
+  let data;
   try { data = text ? JSON.parse(text) : null; } catch { data = text; }
   if (!res.ok) {
     const code = data && typeof data === 'object' ? data.error : undefined;
