@@ -15,15 +15,15 @@
   "dependencies": {
     "@auth/core": "^0.41.3",
     "@libsql/client": "^0.18.0",
-    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-query": "^5.108.8",
     "chart.js": "^4.6.3",
     "drizzle-orm": "^0.45.4",
     "prop-types": "^15.8.1",
     "react": "^19.3.1",
-    "react-chartjs-2": "^6.0.0",
+    "react-chartjs-2": "^6.0.1",
     "react-dom": "^19.3.1",
-    "react-router-dom": "^7.18.7",
-    "resend": "^6.43.2"
+    "react-router-dom": "^7.18.8",
+    "resend": "^6.48.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -38,10 +38,10 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
     "globals": "^17.15.0",
-    "jsdom": "^31.1.0",
+    "jsdom": "^31.3.0",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.75.0",
-    "vite": "^8.4.2",
+    "typescript-eslint": "^8.76.0",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
   "engines": {
