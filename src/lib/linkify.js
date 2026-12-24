@@ -37,7 +37,7 @@ export function tokenizeLinks(text) {
   let last = 0;
   for (const match of text.matchAll(URL_RE)) {
     const start = match.index ?? 0;
-    // Skip the domain half of an email address (foo@gmail.com).
+    // Skip the domain half of an email address (foo@example.com).
     if (start > 0 && text[start - 1] === "@") continue;
 
     const url = trimUrl(match[0]);
