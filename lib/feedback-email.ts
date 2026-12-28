@@ -6,6 +6,7 @@ import { REPLY_SEPARATOR } from './email-reply-parser.js';
 import { answerOffer, NO_OFFER, type AnswerOffer, type NoticeThread } from './feedback-answer.js';
 import { encodeReplyAddress } from './feedback-thread-address.js';
 import { ownerEmail } from './admission.js';
+import { errorLabel } from './error-label.js';
 
 const APP_URL = process.env.APP_URL || 'https://pause.crystalprism.io';
 
@@ -76,12 +77,12 @@ export async function sendFeedbackReplyEmail(to: string, replyBody: string, repl
       replyTo: replyTo || undefined,
     });
     if (error) {
-      console.error('[feedback] reply email failed:', error);
+      console.error('[feedback] reply email failed:', errorLabel(error));
       return 'failed';
     }
     return 'sent';
   } catch (err) {
-    console.error('[feedback] reply email threw:', err);
+    console.error('[feedback] reply email threw:', errorLabel(err));
     return 'failed';
   }
 }
@@ -173,9 +174,9 @@ async function notifyOwner(what: string, thread: NoticeThread, author: string, b
       html: wrapEmailDocument(html),
       replyTo: offer.replyTo,
     });
-    if (error) console.error(`[feedback] ${what} notification failed:`, error);
+    if (error) console.error(`[feedback] ${what} notification failed:`, errorLabel(error));
   } catch (err) {
-    console.error(`[feedback] ${what} notification threw:`, err);
+    console.error(`[feedback] ${what} notification threw:`, errorLabel(err));
   }
 }
 

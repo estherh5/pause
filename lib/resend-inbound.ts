@@ -63,7 +63,7 @@ export async function processInboundEmail(
   // address the author never filed under.
   const from = singleMailbox(email.fromAddress);
   if (!from || from !== singleMailbox(row.userEmail)) {
-    console.warn(`[inbound] ${email.fromAddress} does not own feedback ${feedbackId}; dropped`);
+    console.warn(`[inbound] a reply to feedback ${feedbackId} was dropped: its sender does not own the thread`);
     return { status: 'ignored', reason: 'sender mismatch' };
   }
 

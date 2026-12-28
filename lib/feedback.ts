@@ -5,6 +5,7 @@ import * as schema from '../db/schema.js';
 import { feedback, feedbackMessages } from '../db/schema.js';
 import type { FeedbackRow, FeedbackMessageRow } from '../db/schema.js';
 import type { EmailOutcome } from './feedback-email.js';
+import { errorLabel } from './error-label.js';
 
 type DB = LibSQLDatabase<typeof schema>;
 
@@ -90,7 +91,7 @@ export async function appendAdminReply(
     try {
       emailStatus = await sender(input.feedback, body);
     } catch (err) {
-      console.error('[feedback] reply email threw:', err);
+      console.error('[feedback] reply email threw:', errorLabel(err));
       emailStatus = 'failed';
     }
   }
