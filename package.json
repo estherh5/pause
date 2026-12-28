@@ -15,15 +15,15 @@
   "dependencies": {
     "@auth/core": "^0.41.3",
     "@libsql/client": "^0.18.0",
-    "@tanstack/react-query": "^5.108.8",
-    "chart.js": "^4.6.3",
+    "@tanstack/react-query": "^5.108.9",
+    "chart.js": "^4.6.4",
     "drizzle-orm": "^0.45.4",
     "prop-types": "^15.8.1",
     "react": "^19.3.1",
-    "react-chartjs-2": "^6.0.1",
+    "react-chartjs-2": "^6.0.2",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.8",
-    "resend": "^6.48.0"
+    "resend": "^6.51.2"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -31,17 +31,17 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.15",
     "@types/node": "^22.20.8",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.17.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.8",
-    "globals": "^17.15.0",
+    "globals": "^17.15.1",
     "jsdom": "^31.3.0",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.76.0",
-    "vite": "^8.4.4",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   },
   "engines": {
