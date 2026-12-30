@@ -355,6 +355,27 @@ export function useFormDraft({
   const baseline = useRef<DraftFields | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  /**
+   * The one key this mount may read or write: the key it was mounted with, and
+   * null for good once that key has changed.
+   *
+   * A form can be rendered under a new key WITHOUT a remount and still hold what
+   * was typed under the old one. A person's id in the `scope` is the case that
+   * matters: their sign-in ends, someone else's begins, and the open form keeps
+   * the first person's words under the second person's key. Whose words a form
+   * holds after its key has moved cannot be known, so the hook is finished for
+   * that mount: it reads, applies, writes and removes nothing, under either key,
+   * even if the first key comes back. A remount starts afresh.
+   *
+   * Every reader and writer compares ITS OWN `key` with this, rather than asking
+   * a flag, and that is what leaves no window. A callback bound to the new key
+   * never matches, so it is stopped even before the mount effect below has run;
+   * one still bound to the old key (a listener not yet swapped, an armed timer,
+   * a `clear` held by a save in flight) stops matching when that effect puts
+   * null here, in the commit that delivered the new key.
+   */
+  const liveKey = useRef<string | null>(key);
+
   // Fields registered through `field()` this render, and their setters. Written
   // during render on purpose: `field()` is called from the component body, and
   // the write is idempotent, so StrictMode's double render is harmless.
@@ -397,9 +418,11 @@ export function useFormDraft({
    * `field()` surfaces never saw it, because `registered.current` still holds
    * the pre-restore values on the second run.
    *
-   * Keyed, so a `scope` change still re-reads: it is only ever reused for the
-   * same surface. Kept in step with `rebaseline` below, so a cleared or
-   * discarded form does not resurrect an obsolete starting point.
+   * Keyed, so it is only ever reused for the same surface. A `scope` change
+   * inside one mount re-reads, but nothing is drafted from that reading: the
+   * hook is finished by then (see `liveKey`). Kept in step with `rebaseline`
+   * below, so a cleared or discarded form does not resurrect an obsolete
+   * starting point.
    */
   const priorBaseline = useRef<{ key: string; fields: DraftFields } | null>(null);
 
@@ -499,6 +522,7 @@ export function useFormDraft({
   }, []);
 
   const save = useCallback(() => {
+    if (liveKey.current !== key) return;
     if (baseline.current === null) return;
 
     // An offered draft is held back from the fields on purpose, so the form
@@ -547,7 +571,7 @@ export function useFormDraft({
     // storage. The discard then reads as a no-op one reload later.
     if (timer.current) clearTimeout(timer.current);
     if (baseline.current && draftStatus.current === "restored") apply(baseline.current);
-    safeRemove(key);
+    if (liveKey.current === key) safeRemove(key);
     offerSuperseded.current = false;
     preserveOnReset.current = false;
     // Same reason as `clear`, one step milder: the fields are back at the
@@ -559,13 +583,13 @@ export function useFormDraft({
   }, [apply, key]);
 
   const restore = useCallback(() => {
-    if (draft.status !== "offered") return;
+    if (liveKey.current !== key || draft.status !== "offered") return;
     apply(restorableFields(draft.fields, Object.keys(snapshot())));
     offerSuperseded.current = false;
     preserveOnReset.current = false;
     draftStatus.current = "restored";
     setDraft({ status: "restored", at: draft.at });
-  }, [apply, draft, snapshot]);
+  }, [apply, draft, key, snapshot]);
 
   /**
    * Drops the draft. Called by the form on a CONFIRMED successful save, and by
@@ -579,7 +603,7 @@ export function useFormDraft({
    */
   const clear = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
-    safeRemove(key);
+    if (liveKey.current === key) safeRemove(key);
     // What is on screen has just become the saved truth, so it is the new
     // baseline. Without this the post-render check below would find the fields
     // still differing from the ORIGINAL baseline on the very next render and
@@ -598,6 +622,11 @@ export function useFormDraft({
   // paint, which is the difference between "it was never gone" and a visible
   // flash of the empty form it was just lost from.
   useLayoutEffect(() => {
+    // The key has changed inside this mount, so the hook is finished: see
+    // `liveKey`. StrictMode's second run, and a change of `mode` alone, arrive
+    // with the same key and are not this.
+    if (liveKey.current !== key) liveKey.current = null;
+
     // Re-snapshot only for a surface this hook has not already read. See
     // `priorBaseline` — on StrictMode's second run the form may already hold
     // the restored text, and reading it back as the baseline destroys the draft.
@@ -609,13 +638,16 @@ export function useFormDraft({
     }
 
     // A surface whose `scope` changes WITHOUT a remount — a route param moving
-    // from one record to the next — must not keep the previous record's notice
-    // on screen. Three of the paths below leave without offering anything (no
-    // stored draft; a draft that has caught up with the page; a restore-mode
-    // draft with nothing usable left in it), and none of them used to touch the
-    // state, so a stale offer stayed rendered AND restorable: one tap from
-    // pouring one record's text into another record's form. Reset first, then
-    // let this scope say what it has to say.
+    // from one record to the next, one person's sign-in giving way to another's
+    // — must not keep the previous key's notice on screen, where it would be one
+    // tap from pouring one record's text into another record's form. The new key
+    // gets no notice of its own either: the hook leaves just below, before
+    // reading what is stored there, and the form stays as it was.
+    //
+    // A change of `mode` alone comes through here too and does go on to read.
+    // Three of the paths below leave without offering anything (no stored draft;
+    // a draft that has caught up with the page; a restore-mode draft with
+    // nothing usable left in it), so the reset comes first, for all of them.
     //
     // Guarded rather than unconditional so the overwhelmingly common case — a
     // first mount with no draft anywhere — does not schedule a pointless
@@ -625,6 +657,8 @@ export function useFormDraft({
       draftStatus.current = "none";
       setDraft({ status: "none" });
     }
+
+    if (liveKey.current !== key) return;
 
     const stored = readStoredDraft(key);
     if (!stored) return;
@@ -650,9 +684,9 @@ export function useFormDraft({
     } else {
       // Beyond the three exits (`restore`, `discard`, `clear`) that reset this:
       // a NEW offer must start unsuperseded. This effect re-runs without a
-      // remount whenever `scope` changes — a route param moving from one record
-      // to another — and a flag left true from the previous surface would let
-      // the very first flush overwrite a draft nobody has been shown yet.
+      // remount when `mode` changes, and a flag left true from an earlier offer
+      // would let the very first flush overwrite a draft nobody has been shown
+      // yet. (It re-runs when `scope` changes too, but never gets this far.)
       offerSuperseded.current = false;
       draftStatus.current = "offered";
       setDraft({ status: "offered", at: stored.at, fields: stored.fields });
@@ -806,6 +840,7 @@ export function useFormDraft({
    * Only `useActionState` forms need this. Controlled forms never blank.
    */
   const recoverAfterFailedSave = useCallback(() => {
+    if (liveKey.current !== key) return;
     const stored = readStoredDraft(key);
     if (!stored) return;
     apply(restorableFields(stored.fields, Object.keys(snapshot())));

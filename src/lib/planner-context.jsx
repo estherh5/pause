@@ -1,5 +1,5 @@
 import PropTypes from 'prop-types';
-import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useFormDraft } from '../components/useFormDraft';
 import { draftKey } from './form-draft';
@@ -20,7 +20,7 @@ const NEW_PLAN_SCOPE = 'plan:new';
  * Falling back to plan:new there would restore the blank-start draft onto the
  * screen, notice and all, until the linked plan replaced it. Nothing is read or
  * kept while holding; the scope names the link once its plan is on screen, and
- * the hook re-reads its baseline from that.
+ * the `PlanDraft` mounted for that scope reads its baseline from that.
  */
 // eslint-disable-next-line react-refresh/only-export-components
 export function draftScope({ currentPlan, loadedShareId, linkPending }) {
@@ -42,6 +42,43 @@ function parseSchedule(raw) {
   }
 }
 
+const NO_NOTICE = { state: { status: 'none' }, restore: () => {}, discard: () => {} };
+
+/**
+ * The one live draft hook for the plan, keyed by its scope: a draft hook whose key moves inside one mount stops
+ * drafting (docs/design/form-drafts.md), and the plan's scope moves every time a plan is loaded or first saved.
+ * The grid is not a DOM form, so the whole schedule travels as a single field.
+ */
+function PlanDraft({ scope, mode, holding, schedule, setSchedule, clearRef, onNotice }) {
+  const draft = useFormDraft({
+    scope,
+    mode,
+    snapshot: () => (holding ? {} : { schedule: scheduleKey(schedule) }),
+    apply: (fields) => {
+      const next = parseSchedule(fields.schedule);
+      if (next) setSchedule(next);
+    },
+  });
+  const { state, restore, discard, clear } = draft;
+  useLayoutEffect(() => {
+    clearRef.current = clear;
+  }, [clear, clearRef]);
+  useLayoutEffect(() => {
+    onNotice({ state, restore, discard });
+  }, [state, restore, discard, onNotice]);
+  return null;
+}
+
+PlanDraft.propTypes = {
+  scope: PropTypes.string.isRequired,
+  mode: PropTypes.string.isRequired,
+  holding: PropTypes.bool.isRequired,
+  schedule: PropTypes.object.isRequired,
+  setSchedule: PropTypes.func.isRequired,
+  clearRef: PropTypes.object.isRequired,
+  onNotice: PropTypes.func.isRequired,
+};
+
 /** The plan on screen lives ABOVE the routes (spec D9), so /plans and /stats
  *  never cost the person their unsaved work, and a reload does not either. */
 export function PlannerProvider({ children }) {
@@ -60,18 +97,9 @@ export function PlannerProvider({ children }) {
     || Boolean(sharePending && sharePending !== loadedShareId);
   const { scope, mode, holding } = draftScope({ currentPlan, loadedShareId, linkPending });
 
-  // The one live draft hook for the plan. The grid is not a DOM form, so the
-  // whole schedule travels as a single field.
-  const draft = useFormDraft({
-    scope,
-    mode,
-    snapshot: () => (holding ? {} : { schedule: scheduleKey(schedule) }),
-    apply: (fields) => {
-      const next = parseSchedule(fields.schedule);
-      if (next) setSchedule(next);
-    },
-  });
-  const { clear: clearDraft } = draft;
+  const clearRef = useRef(null);
+  const clearDraft = useCallback(() => clearRef.current?.(), []);
+  const [draftNotice, setDraftNotice] = useState(NO_NOTICE);
 
   const loadSchedule = useCallback((next, plan, shareId = null) => {
     setSchedule(next);
@@ -102,16 +130,17 @@ export function PlannerProvider({ children }) {
     setBaseline(scheduleKey(createInitialSchedule()));
   }, [currentPlan]);
 
-  const draftNotice = useMemo(
-    () => ({ state: draft.state, restore: draft.restore, discard: draft.discard }),
-    [draft.state, draft.restore, draft.discard],
-  );
-
   const value = useMemo(() => ({
     schedule, setSchedule, currentPlan, loadedShareId, isDirty: scheduleKey(schedule) !== baseline,
     loadSchedule, resetSchedule, markSaved, syncCurrentPlan, draft: draftNotice,
   }), [schedule, currentPlan, loadedShareId, baseline, loadSchedule, resetSchedule, markSaved, syncCurrentPlan, draftNotice]);
-  return <PlannerContext.Provider value={value}>{children}</PlannerContext.Provider>;
+  return (
+    <PlannerContext.Provider value={value}>
+      <PlanDraft key={scope} scope={scope} mode={mode} holding={holding} schedule={schedule} setSchedule={setSchedule}
+        clearRef={clearRef} onNotice={setDraftNotice} />
+      {children}
+    </PlannerContext.Provider>
+  );
 }
 
 PlannerProvider.propTypes = { children: PropTypes.node };
