@@ -3,7 +3,7 @@ import type { LibSQLDatabase } from 'drizzle-orm/libsql';
 import * as schema from '../db/schema.js';
 import { feedback } from '../db/schema.js';
 import { decodeReplyAddress, type ReplyRole } from './feedback-thread-address.js';
-import { isAutoReply, stripOwnSignature, stripQuotedReply } from './email-reply-parser.js';
+import { isAutoReply, stripOwnSignature, stripQuotedReply, htmlSignature } from './email-reply-parser.js';
 import { senderProof, singleMailbox, type SenderProof } from './mailbox.js';
 import { AlreadyPostedError, appendAdminReply, FeedbackReplyValidationError, recordInboundReply, type ReplySender } from './feedback.js';
 import type { NoticeThread } from './feedback-answer.js';
@@ -20,6 +20,8 @@ export type ParsedInboundEmail = {
   messageId: string;
   /** What the mail server could prove about `fromAddress`, which on its own is only text. */
   senderProof: SenderProof;
+  /** The sender's signature as their mail client marked it in the HTML copy. */
+  signature?: string | null;
 };
 
 /** `role` and `emailStatus` are set for the owner's own answers only. */
@@ -95,7 +97,7 @@ async function postOwnerAnswer(db: DB, email: ParsedInboundEmail, row: typeof fe
   const from = singleMailbox(email.fromAddress);
   if (!from || !owner?.is(from)) return refused('sender mismatch');
   if (!email.senderProof.proven) return refused('sender not proven');
-  const body = stripOwnSignature(stripQuotedReply(email.text), from);
+  const body = stripOwnSignature(stripQuotedReply(email.text), from, email.signature);
   if (!body) return refused('empty body');
   try {
     const { emailStatus } = await appendAdminReply(db, owner.send, { feedback: row, body, sourceMessageId: email.messageId });
@@ -137,6 +139,7 @@ export async function fetchInboundEmail(data: ReceivedEmailData): Promise<Parsed
     fromAddress: full.from ?? data.from ?? '',
     text: full.text ?? '',
     headers: full.headers ?? {},
+    signature: htmlSignature(full.html ?? ''),
     senderProof: senderProof(full),
     messageId: data.message_id ?? data.email_id,
   };

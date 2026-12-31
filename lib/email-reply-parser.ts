@@ -51,12 +51,38 @@ export function isAutoReply(headers: Record<string, string>): boolean {
   return false;
 }
 
-/** Drops the sender's own signature. Gmail can send one with no "-- " line above it, so nothing marks it except that the
- *  last paragraph ends with the sender's address. One line alone is kept: it can be the answer. */
-export function stripOwnSignature(text: string, address: string): string {
+// Only letters and digits are compared: the plain and HTML copies differ in breaks, link targets and emphasis marks.
+const letters = (s: string) => s.replace(/<(?:https?:|mailto:|tel:)[^>]*>|\[image:[^\]]*\]|&#?\w+;/g, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+
+/** The text of the signature Gmail marks in the HTML copy, or null. One inside the quoted history is not this reply's. */
+export function htmlSignature(html: string): string | null {
+  const own = html.split(/class="[^"]*\bgmail_quote\b/)[0];
+  const open = /<div[^>]*class="[^"]*\bgmail_signature(?![\w-])[^>]*>/.exec(own);
+  if (!open) return null;
+  const inside = own.slice(open.index + open[0].length);
+  let depth = 1, end = inside.length;
+  for (const tag of inside.matchAll(/<(\/?)div\b[^>]*>/g)) {
+    depth += tag[1] ? -1 : 1;
+    if (!depth) { end = tag.index; break; }
+  }
+  return inside.slice(0, end).replace(/<[^>]*>/g, " ");
+}
+
+/** Drops the sender's own signature: the lines matching the one marked in the HTML copy. Without a match, Gmail can send
+ *  one with no "-- " line above it, so nothing marks it except that the last paragraph ends with the sender's address.
+ *  One line alone is kept: it can be the answer. */
+export function stripOwnSignature(text: string, address: string, signature: string | null = null): string {
+  const wanted = letters(signature ?? "");
+  if (wanted) {
+    const all = text.trimEnd().split("\n");
+    for (let i = all.length - 1; i >= 0; i--) {
+      if (letters(all.slice(i).join("\n")) === wanted) return all.slice(0, i).join("\n").trim();
+    }
+  }
   const lines = text.trimEnd().split("\n").map((l) => l.trim());
   const start = lines.lastIndexOf("") + 1;
   const last = lines[lines.length - 1].replace(/^<(.*)>$/, "$1");
   if (lines.length - start < 2 || last.toLowerCase() !== address.toLowerCase()) return text;
   return text.split("\n").slice(0, start).join("\n").trim();
 }
+
