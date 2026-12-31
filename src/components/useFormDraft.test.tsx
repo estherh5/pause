@@ -772,3 +772,48 @@ describe("useFormDraft onReset", () => {
     expect(screen.getByLabelText("title")).toHaveValue("");
   });
 });
+
+// The sign-in kit makes the body `inert` when a document leaves, and it can
+// leave while rendering, before this hook's mount effect runs.
+describe("useFormDraft in a document that is already leaving", () => {
+  beforeEach(() => window.localStorage.clear());
+  afterEach(() => document.body.removeAttribute("inert"));
+
+  const leaving = () => document.body.setAttribute("inert", "");
+  const pagehide = () => act(async () => { window.dispatchEvent(new Event("pagehide")); });
+
+  // `initial` stands for what the browser put back in the box on Back.
+  it.each<DraftMode>(["restore", "offer"])("keeps a draft that equals what the box holds (%s)", async (mode) => {
+    leaving();
+    seed("l:1", { title: "W" });
+    render(<Uncontrolled scope="l:1" mode={mode} initial="W" />);
+    expect(stored("l:1")).not.toBeNull();
+    await pagehide();
+    expect(JSON.parse(stored("l:1")!).fields).toEqual({ title: "W" });
+  });
+
+  it("applies nothing to an empty box", () => {
+    leaving();
+    seed("l:2", { title: "W" });
+    render(<Uncontrolled scope="l:2" mode="restore" />);
+    expect(screen.getByLabelText("title")).toHaveValue("");
+    expect(screen.getByTestId("status")).toHaveTextContent("none");
+    expect(stored("l:2")).not.toBeNull();
+  });
+
+  it("goes on saving a form that was mounted before the document left", async () => {
+    const user = userEvent.setup();
+    render(<Uncontrolled scope="l:3" mode="restore" />);
+    await user.type(screen.getByLabelText("title"), "W2");
+    leaving();
+    await pagehide();
+    expect(JSON.parse(stored("l:3")!).fields).toEqual({ title: "W2" });
+  });
+
+  // The control: the same mount in a document that is staying.
+  it("removes that draft as caught up when the document is not leaving (restore)", () => {
+    seed("l:4", { title: "W" });
+    render(<Uncontrolled scope="l:4" mode="restore" initial="W" />);
+    expect(stored("l:4")).toBeNull();
+  });
+});

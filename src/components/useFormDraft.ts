@@ -626,6 +626,16 @@ export function useFormDraft({
     // `liveKey`. StrictMode's second run, and a change of `mode` alone, arrive
     // with the same key and are not this.
     if (liveKey.current !== key) liveKey.current = null;
+    // A document already on its way out takes no baseline, so this mount
+    // reads, applies, writes and removes nothing. The sign-in kit makes the
+    // body `inert` when a document leaves (components/SameViewer.tsx#leave),
+    // and it can leave while rendering, before this effect runs: on Back the
+    // browser has put the typed words back in the box, a baseline read from
+    // that box would equal the stored draft, and the draft would be removed
+    // as caught up, moments before a new document loads with an empty box.
+    // A form mounted BEFORE the document left keeps its baseline and goes on
+    // saving: this returns without touching one that is already there.
+    if (document.body.hasAttribute("inert")) return;
 
     // Re-snapshot only for a surface this hook has not already read. See
     // `priorBaseline` — on StrictMode's second run the form may already hold
