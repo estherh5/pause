@@ -204,6 +204,27 @@ export function readFormFields(
   return fields;
 }
 
+/**
+ * What these same controls held when the page shipped, whatever is in them now.
+ *
+ * Asked of a copy the browser resets, never of `defaultValue` and its siblings:
+ * those are the raw markup, and a control reports its value in its own spelling.
+ * A saved note holds CRLF where its textarea says LF, a color comes back in
+ * lowercase, a select with nothing marked shows its first option. Compared raw,
+ * each of those reads as something typed. The copy is never in the page, so its
+ * reset event reaches nobody.
+ */
+export function readFormDefaults(
+  form: HTMLFormElement | null,
+  exclude: readonly string[] = [],
+): DraftFields {
+  if (!form) return {};
+  const copy = form.cloneNode(true) as HTMLFormElement;
+  // Off the prototype: a control named "reset" shadows the method.
+  HTMLFormElement.prototype.reset.call(copy);
+  return readFormFields(copy, exclude);
+}
+
 export function writeFormFields(form: HTMLFormElement | null, fields: DraftFields): void {
   if (!form) return;
   const byName = controlsByName(form, new Set(), false);
@@ -257,11 +278,38 @@ export function writeFormFields(form: HTMLFormElement | null, fields: DraftField
 export function formPort(
   ref: RefObject<HTMLFormElement | null>,
   exclude: readonly string[] = [],
-): { snapshot: () => DraftFields; apply: (fields: DraftFields) => void } {
+): { snapshot: () => DraftFields; defaults: () => DraftFields; apply: (fields: DraftFields) => void } {
   return {
     snapshot: () => readFormFields(ref.current, exclude),
+    defaults: () => readFormDefaults(ref.current, exclude),
     apply: (fields) => writeFormFields(ref.current, fields),
   };
+}
+
+/**
+ * The baseline for a page whose boxes may not be showing what it shipped.
+ *
+ * On Back (a real page load, not the router's), Chromium and WebKit put the typed
+ * words back in the boxes before any of this runs. Read as they stand, those words
+ * are the baseline, the stored draft equals it, and the draft is removed as caught
+ * up: the one copy that outlives the tab, thrown away by pressing Back.
+ *
+ * So a field takes its default as its baseline when its box has moved off that
+ * default AND holds exactly what this person's own draft holds for it. Field by
+ * field, because the browser does not refill every control: a hidden input stays
+ * as React drew it, and a whole-form comparison kept the draft on the first Back
+ * and lost it on the second.
+ *
+ * Only where the draft agrees. In a tab two people have used, refilled words can
+ * be the other person's; left in the baseline they are never stored under this
+ * person's key.
+ */
+function shippedBaseline(shown: DraftFields, defaults: DraftFields, draft: DraftFields): DraftFields {
+  const out = { ...shown };
+  for (const [name, value] of Object.entries(defaults)) {
+    if (name in shown && shown[name] !== value && shown[name] === draft[name]) out[name] = value;
+  }
+  return out;
 }
 
 /** How the surface treats a draft it finds waiting. */
@@ -343,11 +391,19 @@ export function useFormDraft({
   scope,
   mode,
   snapshot: snapshotOpt,
+  defaults: defaultsOpt,
   apply: applyOpt,
 }: {
   scope: string;
   mode: DraftMode;
   snapshot?: () => DraftFields;
+  /**
+   * What the page shipped, for the fields a browser can refill on Back: the named
+   * controls `snapshot` reads from the DOM. `formPort` brings it; a hand-written
+   * port that reads the DOM passes `readFormDefaults` with the same exclusions.
+   * React state is never refilled, so a surface made only of that leaves it out.
+   */
+  defaults?: () => DraftFields;
   apply?: (fields: DraftFields) => void;
 }): DraftHandle {
   const key = draftKey(scope);
@@ -458,6 +514,7 @@ export function useFormDraft({
   // render — and a pagehide handler being swapped out is one that might not fire,
   // on precisely the event this whole module exists to survive.
   const snapshotOptRef = useRef(snapshotOpt);
+  const defaultsOptRef = useRef(defaultsOpt);
   const applyOptRef = useRef(applyOpt);
   // Latched in a LAYOUT effect rather than in the render body. A ref written
   // during render is what `react-hooks/refs` forbids, and nothing here needs it
@@ -471,12 +528,15 @@ export function useFormDraft({
   // exactly as the assignment did on every render.
   useLayoutEffect(() => {
     snapshotOptRef.current = snapshotOpt;
+    defaultsOptRef.current = defaultsOpt;
     applyOptRef.current = applyOpt;
   });
 
   const snapshot = useCallback((): DraftFields => {
     return { ...Object.fromEntries(registered.current), ...(snapshotOptRef.current?.() ?? {}) };
   }, []);
+
+  const defaults = useCallback((): DraftFields => defaultsOptRef.current?.() ?? {}, []);
 
   const apply = useCallback((fields: DraftFields) => {
     applyOptRef.current?.(fields);
@@ -637,6 +697,9 @@ export function useFormDraft({
     // saving: this returns without touching one that is already there.
     if (document.body.hasAttribute("inert")) return;
 
+    const stored = liveKey.current === key ? readStoredDraft(key) : null;
+    const shownIsDraft = stored !== null && !fieldsDiffer(stored.fields, snapshot());
+
     // Re-snapshot only for a surface this hook has not already read. See
     // `priorBaseline` — on StrictMode's second run the form may already hold
     // the restored text, and reading it back as the baseline destroys the draft.
@@ -644,6 +707,11 @@ export function useFormDraft({
       baseline.current = priorBaseline.current.fields;
     } else {
       baseline.current = snapshot();
+      // Offered and only partly on screen, the page is left as the browser made it:
+      // the draft is held back whole, and storage holds still until it is answered.
+      if (stored && (mode === "restore" || shownIsDraft)) {
+        baseline.current = shippedBaseline(baseline.current, defaults(), stored.fields);
+      }
       priorBaseline.current = { key, fields: baseline.current };
     }
 
@@ -670,7 +738,6 @@ export function useFormDraft({
 
     if (liveKey.current !== key) return;
 
-    const stored = readStoredDraft(key);
     if (!stored) return;
 
     // A draft that has caught up with what the page now shows is noise.
@@ -679,13 +746,17 @@ export function useFormDraft({
       return;
     }
 
-    // set-state-in-effect is disabled across both branches: this is not derived
+    // State set from an effect, in every branch, on purpose: this is not derived
     // from anything React can see. It is a one-shot read of localStorage, which
     // does not exist on the server and so cannot be touched during render
     // without a hydration mismatch, followed by a write into a surface that has
     // to be mounted first. It fires once per mount and settles.
-    /* eslint-disable react-hooks/set-state-in-effect */
-    if (mode === "restore") {
+    if (mode === "offer" && shownIsDraft) {
+      // The browser has already put all of it back. Offering words that are on
+      // screen asks nothing; say they are back, and let them be discarded.
+      draftStatus.current = "restored";
+      setDraft({ status: "restored", at: stored.at });
+    } else if (mode === "restore") {
       const usable = restorableFields(stored.fields, Object.keys(baseline.current));
       if (!fieldsDiffer({ ...baseline.current, ...usable }, baseline.current)) return;
       apply(usable);
@@ -701,7 +772,6 @@ export function useFormDraft({
       draftStatus.current = "offered";
       setDraft({ status: "offered", at: stored.at, fields: stored.fields });
     }
-    /* eslint-enable react-hooks/set-state-in-effect */
     // Deliberately keyed on the surface's identity alone. Re-running this on
     // every `snapshot`/`apply` identity change would re-apply the draft over
     // live typing.

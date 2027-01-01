@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode, useRef } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { draftKey, fieldsDiffer, serializeDraft } from "../lib/form-draft";
-import { readFormFields, writeFormFields, formPort, useFormDraft, type DraftMode } from "./useFormDraft";
+import { readFormDefaults, readFormFields, writeFormFields, formPort, useFormDraft, type DraftMode } from "./useFormDraft";
 
 function form(html: string): HTMLFormElement {
   const el = document.createElement("form");
@@ -815,5 +815,119 @@ describe("useFormDraft in a document that is already leaving", () => {
     seed("l:4", { title: "W" });
     render(<Uncontrolled scope="l:4" mode="restore" initial="W" />);
     expect(stored("l:4")).toBeNull();
+  });
+});
+
+// On Back, Chromium and WebKit put the typed words back in the boxes before the
+// page's own code runs. The stored draft then equals the box without the page
+// having caught up with anything. Measured 2027-01-01, three engines.
+describe("useFormDraft when the browser has already refilled the boxes", () => {
+  beforeEach(() => window.localStorage.clear());
+
+  const pagehide = () => act(async () => { window.dispatchEvent(new Event("pagehide")); });
+  const kept = (scope: string) => JSON.parse(stored(scope) ?? "null")?.fields ?? null;
+
+  /** `title` and `body` are what the browser put in the box; undefined means it
+   *  left that box alone. A child's ref runs before the hook's layout effect. */
+  function Refilled({ mode, title, body, saved = "" }: { mode: DraftMode; title?: string; body?: string; saved?: string }) {
+    const formRef = useRef<HTMLFormElement>(null);
+    const filled = useRef(false);
+    // eslint-disable-next-line react-hooks/refs -- as in Uncontrolled above
+    const draft = useFormDraft({ scope: "b:1", mode, ...formPort(formRef) });
+    return (
+      <>
+        <output data-testid="status">{draft.state.status}</output>
+        <button type="button" onClick={draft.discard}>discard</button>
+        <form ref={formRef}>
+          <input name="title" aria-label="title" defaultValue={saved} ref={(el) => { if (el && !filled.current && title !== undefined) el.value = title; }} />
+          <textarea name="body" aria-label="body" defaultValue={saved} ref={(el) => { if (el && !filled.current && body !== undefined) el.value = body; filled.current = true; }} />
+        </form>
+      </>
+    );
+  }
+  const title = () => screen.getByLabelText("title");
+  const body = () => screen.getByLabelText("body");
+  const status = () => screen.getByTestId("status");
+
+  it.each<[DraftMode, string, boolean]>([
+    ["restore", "", false], ["restore", "", true], ["offer", "saved", false], ["offer", "saved", true],
+  ])("keeps the draft the boxes already show, and can still discard it (%s, page says %j, StrictMode %s)", async (mode, saved, strict) => {
+    seed("b:1", { title: "W", body: "WW" });
+    const form = <Refilled mode={mode} title="W" body="WW" saved={saved} />;
+    render(strict ? <StrictMode>{form}</StrictMode> : form);
+    expect(status()).toHaveTextContent("restored");
+    await pagehide();
+    expect(kept("b:1")).toEqual({ title: "W", body: "WW" });
+    await userEvent.click(screen.getByText("discard"));
+    expect(title()).toHaveValue(saved);
+    expect(body()).toHaveValue(saved);
+    expect(stored("b:1")).toBeNull();
+  });
+
+  it("keeps a draft only part of which was refilled, after the rest is emptied again", async () => {
+    seed("b:1", { title: "W", body: "WW" });
+    render(<Refilled mode="restore" title="W" />);
+    expect(body()).toHaveValue("WW");
+    await userEvent.clear(body());
+    await pagehide();
+    expect(kept("b:1")).toEqual({ title: "W", body: "" });
+  });
+
+  it("still only offers a draft the boxes show part of, and holds it", async () => {
+    seed("b:1", { title: "W", body: "WW" });
+    render(<Refilled mode="offer" title="W" saved="saved" />);
+    expect(status()).toHaveTextContent("offered");
+    expect(body()).toHaveValue("saved");
+    await pagehide();
+    expect(kept("b:1")).toEqual({ title: "W", body: "WW" });
+  });
+
+  // A tab two people have used: the words in the box may be the other person's.
+  it("stores nothing of refilled words that no draft under this key holds", async () => {
+    render(<Refilled mode="restore" title="not hers" />);
+    await pagehide();
+    expect(stored("b:1")).toBeNull();
+  });
+
+  it("forgets the draft when its words are emptied by hand", async () => {
+    seed("b:1", { title: "W", body: "" });
+    render(<Refilled mode="restore" title="W" />);
+    await userEvent.clear(title());
+    await pagehide();
+    expect(stored("b:1")).toBeNull();
+  });
+
+  // A saved note comes back with CRLF; the box reports LF. That is the page's
+  // own text, not a refill, so a draft that matches it has caught up.
+  it("still throws away a draft that says what the page says in the spelling of the browser", () => {
+    seed("b:1", { title: "a b", body: "a\nb" });
+    function Saved() {
+      const formRef = useRef<HTMLFormElement>(null);
+      // eslint-disable-next-line react-hooks/refs -- as in Uncontrolled above
+      const draft = useFormDraft({ scope: "b:1", mode: "offer", ...formPort(formRef) });
+      return <form ref={formRef} data-testid="status" data-status={draft.state.status}><input name="title" defaultValue="a b" /><textarea name="body" defaultValue={"a\r\nb"} /></form>;
+    }
+    render(<Saved />);
+    expect(status()).toHaveAttribute("data-status", "none");
+    expect(stored("b:1")).toBeNull();
+  });
+
+  it("reads what the page shipped for every kind of control, and leaves the form alone", () => {
+    const f = form(`
+      <input name="reset" value="r"><input type="checkbox" name="done" checked>
+      <input type="radio" name="tone" value="x" checked><input type="radio" name="tone" value="y">
+      <select name="pick"><option value="a">a</option><option value="b" selected>b</option></select>
+      <select name="first"><option value="a">a</option><option value="b">b</option></select>
+      <input name="row" value="1"><input name="row" value="2">
+    `);
+    const was = readFormFields(f);
+    const typed = { reset: "R", done: "false", tone: "y", pick: "a", first: "b", "row[0]": "3", "row[1]": "4" };
+    writeFormFields(f, typed);
+    const onReset = vi.fn();
+    f.addEventListener("reset", onReset);
+    expect(readFormDefaults(f)).toEqual(was);
+    expect(readFormFields(f)).toEqual(typed);
+    expect(onReset).not.toHaveBeenCalled();
+    expect(readFormDefaults(null)).toEqual({});
   });
 });
